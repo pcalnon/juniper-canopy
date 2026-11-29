@@ -373,6 +373,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     that runs the real `init` in a subprocess. That is item R15 of juniper-ml's
     `notes/JUNIPER_2026-11-23_JUNIPER-ECOSYSTEM_R-OBS-SC-2-FOLLOW-UPS-REMAINING-TASKS.md`.
 
+- **Canopy starts with a Sentry DSN set: `juniper-observability>=0.4.3,<0.5.0`, `sentry-sdk>=2.35.0,<4`, and a test
+  that runs the real init** (R15 of juniper-ml's R-OBS-SC-2 follow-ups,
+  `notes/JUNIPER_2026-11-23_JUNIPER-ECOSYSTEM_R-OBS-SC-2-FOLLOW-UPS-REMAINING-TASKS.md`: the floor pull request the
+  entry above names).
+  - **The defect.** `requirements.lock` pinned `sentry-sdk==3.0.1` beside `juniper-observability==0.4.2`. 0.4.2's
+    `configure_sentry`, which the lifespan calls (`src/main.py:312`, through `src/observability.py`), passes
+    `send_default_pii` and three more init options that sentry-sdk 3.0.0 removed. So once
+    `JUNIPER_CANOPY_SENTRY_DSN` was set, `sentry_sdk.init` raised `TypeError: Unknown option 'send_default_pii'` and
+    canopy did not start. The image installs that lock (`Dockerfile:40`). No deployment sets a DSN, so nothing failed
+    in service.
+  - **The floors.** `juniper-observability>=0.4.3,<0.5.0` (was `>=0.4.2,<0.5.0`): 0.4.3 (PyPI, 2026-11-27) passes
+    3.x's options on 3.x and 0.4.2's on 2.x. `sentry-sdk>=2.35.0,<4` (was `>=2.0.0`): below 2.35.0, 0.4.3's
+    `configure_sentry` raises `TypeError: Unknown option 'enable_logs'`, and no 4.x has been measured.
+  - **The lock**, regenerated with `lockfile-update.yml`'s own command (uv 0.11.8 on Python 3.14, `--upgrade`), moves
+    `juniper-observability` 0.4.2 -> 0.4.3. Three pins drift with it: `dash` 4.5.1 -> 4.5.2, `httpx` 0.28.1 -> 0.29.0
+    and `uvicorn` 0.54.0 -> 0.55.0. `sentry-sdk` stays at 3.0.1.
+  - **The test.** `src/tests/unit/test_sentry_real_init.py` makes the lifespan's call (`configure_sentry` with
+    `Settings`' DSN and trace rate, under `APP_VERSION`) and checks the client it left. It runs in a child
+    interpreter, because the SDK's FastAPI and Starlette integrations patch those classes for the whole process. The
+    Sentry tests in `test_observability.py` and `test_observability_coverage.py` mock `sentry_sdk.init`, so no
+    installed pair can make the SDK refuse them. Measured before the floors moved: the new test fails on observability
+    0.4.2 with sentry-sdk 3.0.1 (`send_default_pii`) and on 0.4.3 with 2.34.1 (`enable_logs`), and passes on 0.4.3
+    with 3.0.1, with 2.77.0 and with 2.62.0.
+
 
 ## [0.10.0] - 2026-11-15
 
