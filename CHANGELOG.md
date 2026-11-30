@@ -51,6 +51,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`docs/QUICK_START.md`'s "feature documentation" link reaches a heading again** (the Overtoad's ruling 51 of
+  2026-11-30, "Links, then the checker (Recommended)", in juniper-ml's Cursor flood-4 arc, whose record is
+  `notes/JUNIPER_2026-11-06_JUNIPER-ECOSYSTEM_CURSOR-FLOOD-4-DISPOSITION.md` §8). Its "For Users" list linked
+  `../README.md#active-research-components`, a heading `README.md` no longer has. `juniper-check-doc-links` passed it,
+  because it checks a link into another file for the file's existence only. It now links `USER_MANUAL.md#key-features`.
+  A validator of the arc's canopy docs carrier reported it on 2026-11-07. Docs only; `docs/QUICK_START.md` 0.26.1.
+
 - **The X7 health test checks where the slow upstream call runs, and that the loop answers while it is held, instead
   of timing the answers** (the Overtoad's ruling 49 of 2026-11-26, "Separate follow-up PR (Recommended)", in
   juniper-ml's Cursor flood-4 arc, whose parent is its ruling 28; their record is

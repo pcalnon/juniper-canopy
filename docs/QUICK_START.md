@@ -2,9 +2,9 @@
 
 ## Get Juniper Canopy running in 5 minutes
 
-**Version:** 0.26.0
+**Version:** 0.26.1
 **Status:** ✅ Production Ready
-**Last Updated:** November 7, 2026
+**Last Updated:** November 30, 2026
 **Project:** Juniper - Cascade Correlation Neural Network Monitoring
 
 ---
@@ -930,7 +930,7 @@ conda list | grep -E "(fastapi|dash|uvicorn)"
 1. Explore all dashboard tabs
 2. Experiment with demo mode parameters
 3. Try connecting to real CasCor backend
-4. Review [feature documentation](../README.md#active-research-components)
+4. Review [feature documentation](USER_MANUAL.md#key-features)
 
 ### For Contributors
 
