@@ -51,6 +51,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A Start issued while a Reset is still stopping the demo's training thread now waits for the Reset and trains,
+  instead of ending COMPLETED at epoch 0** (the Overtoad's ruling 54 of 2026-11-30, "Product fix + test
+  (Recommended)", with its R54-Q2, "Wait (Recommended)", in juniper-ml's Cursor flood-4 arc; their record is ruling 54
+  in section 8 of juniper-ml's `notes/JUNIPER_2026-11-06_JUNIPER-ECOSYSTEM_CURSOR-FLOOD-4-DISPOSITION.md`).
+  `DemoMode.reset()` moved the state machine to STOPPED first, and only then stopped and joined the training thread and
+  cleared the run. A Start that landed in between was accepted by the state machine, found the old thread still running
+  ("Demo mode already running") and started none. The old thread, nearly always inside the candidate pool, then left
+  cascade growth through the pool's stop check and called `mark_completed()`, which finished the new run: COMPLETED at
+  epoch 0 with no metrics. CI's UI lane failed this way in 11 of the 182 attempts that passed or failed between
+  2026-11-10 and 2026-11-30, every time at `src/tests/ui/test_ws_silent_poll_liveness.py:285`.
+  - `src/demo_mode.py` (0.1.2) runs one control command at a time: `start`, `stop`, `pause`, `resume` and `reset` hold
+    a re-entrant `DemoMode._control_lock` (the `_serialized_control` decorator), so a command issued while another is
+    running waits for it to finish. The cost: a command can wait up to 5 s behind a running one, the stop or reset
+    thread join (`BackendConstants.DEMO_THREAD_JOIN_TIMEOUT`).
+  - A run stopped or reset during cascade growth no longer marks itself completed: Phase 2 returns early when the stop
+    flag is set, as Phase 1 already did. This also ends the "Invalid transition: mark_completed while status is
+    STOPPED" warning that such a stop or reset logged.
+  - `src/tests/unit/test_demo_mode_control_serialization.py` (new, 12 tests) holds the training thread inside a
+    candidate until the test releases it, so the overlap is built rather than waited for, and bounds every wait. On the
+    previous `demo_mode.py` its 9 targeted tests failed in 20 runs of 20 (the overlap test in CI's state: COMPLETED,
+    epoch 0, no metrics) and its 3 controls passed; with the fix all 12 passed in 20 runs of 20. Each of 8 mutants of
+    the fix (no command takes the lock, one of the five does not, the lock is not re-entrant, the early return is
+    gone) fails at least one of them, and so do a lock that stops waiting after 2 s or less and one taken only
+    while a run is live.
+  - Measured on Python 3.14.10. With 2.0 s injected into every candidate (a stand-in for a slow runner), the unchanged
+    `src/tests/ui/test_ws_silent_poll_liveness.py` passed 20 of 20 tests in 4 runs with the fix, against 16 of 20 on
+    the previous code: three failures from this race, two of them in CI's line-285 state, and one page-load timeout in
+    setup. Without the injection it passed 5 of 5. The 66 test files that name `DemoMode` or `DemoBackend` outside
+    `src/tests/ui/`, under the unit lane's selector, gave 1596 passed and 7 skipped before and after, test for test,
+    and so did the integration lane (529 passed, 79 skipped). The unit lane, with coverage: 8541 passed and 24 skipped
+    before, 8553 and 24 after (the new file's 12), total coverage 96.83% both times.
+  - Not changed (R54-Q3, "Record it, not now (Recommended)"): `/ws/control` still gives reset and stop 2.0 s while the
+    join can take 5.0 s, and a training thread that outlives its join is still reused by the next start. Both are an
+    open item in juniper-ml's `notes/JUNIPER_2026-11-06_JUNIPER-ECOSYSTEM_CURSOR-FLOOD-4-DISPOSITION.md`.
+
 - **`docs/QUICK_START.md`'s "feature documentation" link reaches a heading again** (the Overtoad's ruling 51 of
   2026-11-30, "Links, then the checker (Recommended)", in juniper-ml's Cursor flood-4 arc, whose record is
   `notes/JUNIPER_2026-11-06_JUNIPER-ECOSYSTEM_CURSOR-FLOOD-4-DISPOSITION.md` §8). Its "For Users" list linked

@@ -6,12 +6,12 @@
 # Purpose:       Monitoring and Diagnostic Frontend for Cascade Correlation Neural Network
 #
 # Author:        Paul Calnon
-# Version:       0.1.1
+# Version:       0.1.2
 # File Name:     demo_mode.py
 # File Path:     ${HOME}/Development/python/Juniper/juniper-canopy/src/
 #
 # Date Created:  2025-10-22
-# Last Modified: 2025-12-13
+# Last Modified: 2026-12-03
 #
 # License:       MIT License
 # Copyright:     Copyright (c) 2024,2025,2026 Paul Calnon
@@ -35,6 +35,8 @@
 #             - resume() - Resume from paused state
 #             - stop()   - Stop training completely
 #             - reset()  - Reset to initial state
+#             They run one at a time: a command issued while another is running waits
+#             for it to finish (see _serialized_control).
 #         Usage:
 #             from demo_mode import DemoMode
 #             demo = DemoMode()
@@ -51,6 +53,7 @@
 # COMPLETED:
 #
 #####################################################################################################################################################################################################
+import functools
 import logging
 import math
 import threading
@@ -68,6 +71,26 @@ from secrets_util import bind_outbound_key
 from settings import get_settings
 
 # import copy
+
+
+def _serialized_control(method):
+    """Run a ``DemoMode`` control command (start, stop, pause, resume, reset) under its ``_control_lock``.
+
+    Each command changes the state machine and the training thread in separate steps. ``reset`` moves the state
+    machine to STOPPED first, and only then stops and joins the training thread and clears the run. A START issued
+    in between was accepted by the state machine, found the old thread still running and started none, and the old
+    thread's exit then marked the new run COMPLETED at epoch 0. Holding the lock makes an overlapping command wait
+    until the running one has finished, which can take as long as that command's thread join
+    (``BackendConstants.DEMO_THREAD_JOIN_TIMEOUT``). The lock is re-entrant, so a command issued on a thread that
+    already holds it runs instead of deadlocking.
+    """
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._control_lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 
 class MockCascorNetwork:
@@ -572,6 +595,8 @@ class DemoMode:
 
         # Thread safety
         self._lock = threading.Lock()
+        # One control command at a time (start/stop/pause/resume/reset); see _serialized_control.
+        self._control_lock = threading.RLock()
         self._stop = threading.Event()
         self._pause = threading.Event()
 
@@ -1544,6 +1569,14 @@ class DemoMode:
             if self._stop.wait(0.01):
                 break
 
+        # A stop or reset ends cascade growth without completing the run, as it ends Phase 1. The command that set
+        # _stop has already moved the state machine; marking the run complete here would complete whichever run the
+        # state machine holds by then.
+        if self._stop.is_set():
+            self._set_running(False)  # CONC-08
+            self.logger.info("Demo training stopped during cascade growth")
+            return
+
         # Mark completion
         self.state_machine.mark_completed()
         self._update_training_status()
@@ -1666,6 +1699,7 @@ class DemoMode:
         except Exception as e:
             self.logger.warning("WebSocket cascade broadcast failed: %s: %s", type(e).__name__, e)
 
+    @_serialized_control
     def start(self, reset: bool = True) -> Dict[str, Any]:
         """
         Start demo training simulation.
@@ -1767,6 +1801,7 @@ class DemoMode:
         # Note: spiral_rotations is NOT reset here — it persists across training resets
         # so the user's chosen complexity is preserved. Only explicitly changed via apply_params.
 
+    @_serialized_control
     def stop(self):
         """Stop demo training simulation."""
         # Handle FSM transition
@@ -1796,6 +1831,7 @@ class DemoMode:
 
         self.logger.info("Demo mode stopped")
 
+    @_serialized_control
     def pause(self):
         """Pause demo training simulation."""
         # Save candidate state if in candidate phase (only if not already saved)
@@ -1824,6 +1860,7 @@ class DemoMode:
 
         self._update_training_state("paused", "Demo mode paused")
 
+    @_serialized_control
     def resume(self):
         """Resume demo training simulation."""
         # Handle FSM transition
@@ -1868,6 +1905,7 @@ class DemoMode:
         if log_message:
             self.logger.info(log_message)
 
+    @_serialized_control
     def reset(self) -> Dict[str, Any]:
         """
         Reset demo mode state and restart.
