@@ -1162,7 +1162,7 @@ resolved exactly as Start resolves it, so a dataset staged with Apply wins over 
   },
   "not_forwarded": ["nn_dataset_elements"],
   "edited": ["regression_target"],
-  "declared_params_source": "juniper-data 462da218 (main, 2026-10-08); identical at v0.16.0",
+  "declared_params_source": "juniper-data 5d842200 (release tag v0.18.0), captured 2026-12-11",
   "fit_in_progress": false
 }
 ```

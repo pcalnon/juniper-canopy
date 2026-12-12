@@ -1,15 +1,15 @@
 {
   "_provenance": {
     "source": "juniper-data",
-    "commit": "381e660b0e813b75350b12bcecfe65650df01537",
+    "commit": "5d8422009825acb23fa232022021fa4a3ec0e9d2",
     "dirty": false,
-    "captured": "2026-11-03",
+    "captured": "2026-12-11",
     "what": "GENERATOR_REGISTRY[name]['params_class'].model_json_schema() -- the `schema` field of each GET /v1/generators entry",
     "tool": "util/ad-hoc/2026-10-26_capture_published_generator_schemas.py",
     "distribution": "juniper-data",
-    "version": "0.17.1",
-    "wheel": "juniper_data-0.17.1-py3-none-any.whl",
-    "wheel_sha256": "cce2c1670a582a79f5aaa8830629b350448f33e44ae355fbf8e3cd42f6ebe3c4"
+    "version": "0.18.0",
+    "wheel": "juniper_data-0.18.0-py3-none-any.whl",
+    "wheel_sha256": "2f9855c93857e11b2c9eca19bde0b8f27ab7ca34e7cdc6ba7eee38d9e93a8ad4"
   },
   "generators": [
     {
@@ -31,7 +31,7 @@
               }
             ],
             "default": null,
-            "description": "Tickers to include. None = the bundled S&P 500 constituents.",
+            "description": "Tickers to include. None = the bundled S&P 500 constituents. A named ticker that yields no usable data (download failed, nothing in range, or -- for equities_seq -- too few rows for one window) is REFUSED with 422 unless allow_truncation opens the gate, in which case the dataset is minted without it and PERMANENTLY annotated under DatasetMeta.data_quality.dropped_symbols (W5.7). A lost ticker of the default universe is annotated but not refused.",
             "title": "Symbols"
           },
           "start_date": {
