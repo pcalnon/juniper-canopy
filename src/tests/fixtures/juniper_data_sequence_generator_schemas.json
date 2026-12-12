@@ -1,9 +1,9 @@
 {
   "_provenance": {
     "source": "juniper-data",
-    "commit": "462da2183d1b3c790e8885ab3e25730fab1ac6a9",
+    "commit": "5d8422009825acb23fa232022021fa4a3ec0e9d2",
     "dirty": false,
-    "captured": "2026-10-08",
+    "captured": "2026-12-11",
     "what": "GENERATOR_REGISTRY[name]['params_class'].model_json_schema() -- the `schema` field of each GET /v1/generators entry",
     "tool": "util/ad-hoc/2026-10-08_capture_sequence_generator_schemas.py"
   },
@@ -689,7 +689,7 @@
       "name": "equities_seq",
       "version": "6.0.0",
       "schema": {
-        "description": "Parameters for the windowed equities time-series generator.\n\nInherits the full equities configuration (universe, date range, cost basis,\nconditioning, normalization) and adds a ``lookback`` window length. The\ntrain/test boundary is a single chronological cut per ticker at\n``round(n * train_ratio)`` mapped to that row's date; windows are assigned to\na split by their target date. ``test_ratio`` is retained for API parity but\ndoes not gate the windowed cut — the test split is every window after the cut.",
+        "description": "Parameters for the windowed equities time-series generator.\n\nInherits the full equities configuration (universe, date range, cost basis,\nconditioning, normalization) and adds a ``lookback`` window length and the\n``feature_set`` the windows carry. The train/test boundary is a single\nchronological cut per ticker at ``round(n * train_ratio)`` mapped to that row's\ndate; windows are assigned to a split by their target date. ``test_ratio`` is\nretained for API parity but does not gate the windowed cut — the test split is\nevery window after the cut.",
         "properties": {
           "symbols": {
             "anyOf": [
@@ -704,7 +704,7 @@
               }
             ],
             "default": null,
-            "description": "Tickers to include. None = the bundled S&P 500 constituents.",
+            "description": "Tickers to include. None = the bundled S&P 500 constituents. A named ticker that yields no usable data (download failed, nothing in range, or -- for equities_seq -- too few rows for one window) is REFUSED with 422 unless allow_truncation opens the gate, in which case the dataset is minted without it and PERMANENTLY annotated under DatasetMeta.data_quality.dropped_symbols (W5.7). A lost ticker of the default universe is annotated but not refused.",
             "title": "Symbols"
           },
           "start_date": {
@@ -873,6 +873,16 @@
             "minimum": 2,
             "title": "Lookback",
             "type": "integer"
+          },
+          "feature_set": {
+            "default": "levels",
+            "description": "The columns of X (juniper-data#560). 'levels' (the default) is the 15 level features of EQUITIES_FEATURE_COLUMNS. 'log_return_range' replaces them with two scale-free columns computed from the prices alone, in this order: log_return = ln(close_t / close_{t-1}) (a ticker's first row has no previous close and uses its own open) and log_range = ln(high_t / low_t). The rows, windows, dates, dt and targets are the same for both sets, so two requests that differ only here are a like-for-like comparison. 'log_return_range' refuses normalize_features=true (it is already scale-free) and refuses a ticker with a non-positive or non-finite price it reads. The fundamentals options (fundamentals_fill, incomplete_rows, allow_truncation) apply unchanged, although neither column reads a fundamental. The default is left out of the hashed params, so a request that omits this field, or states 'levels', keeps the dataset_id it had before the field existed. A deployment older than the field ignores it, as it ignores any key it does not declare, and returns the 15 levels: check that meta.n_features is 2.",
+            "enum": [
+              "levels",
+              "log_return_range"
+            ],
+            "title": "Feature Set",
+            "type": "string"
           }
         },
         "title": "EquitiesSeqParams",

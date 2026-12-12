@@ -686,7 +686,7 @@ A client that still posts `nn_dataset_noise` for `mnist` (a tab rendered before 
 WARNING. The INFO line from `juniper_canopy.backend.recurrence_request` names
 `not forwarded: nn_dataset_noise`. That field is canopy's own control. A key inside
 `nn_dataset_params` that the capture does not list is a WARNING, and the line names the capture
-(`MNIST_DECLARED_PARAMS_SOURCE`: juniper-data 0.17.1, captured 2026-11-03).
+(`MNIST_DECLARED_PARAMS_SOURCE`: juniper-data 0.18.0, captured 2026-12-11).
 
 Demo mode does not run this filter. `DemoMode.stage_dataset` stores the posted body. The modal
 still hides Noise for `mnist`, so Confirm does not re-stage it.

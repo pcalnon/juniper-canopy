@@ -549,6 +549,11 @@ def apply_availability_gate(options: Sequence[Mapping[str, Any]], generators: Se
 # ``tests/unit/test_recurrence_request.py`` pins this table against, name for name and default for
 # default. The field set and every default are identical at the published v0.16.0 (diffed: only the R3
 # validator and descriptions moved), where ``equities_seq`` is ``5.0.0`` rather than ``6.0.0``.
+# Re-captured 2026-12-11 by the same tool from release tag ``v0.18.0`` (``5d842200``), because juniper-data 0.18.0
+# turned the drift check (juniper-canopy#737) red from its publish on 2026-12-07: ``equities_seq`` gained
+# ``feature_set`` (default ``"levels"``; juniper-data#560's opt-in scale-free columns, shipped by juniper-data#564),
+# and its description and ``symbols``'s moved. Every other field and default, and the five synthetics, came back
+# identical.
 #
 # ``equities`` -- the rank-2 sibling, and the first entry the CASCOR path read (juniper-canopy#736). cascor's
 # staging route forwarded every rendered form value, and the restart modal added ``n_samples`` / ``noise``,
@@ -558,13 +563,15 @@ def apply_availability_gate(options: Sequence[Mapping[str, Any]], generators: Se
 # ``util/ad-hoc/2026-10-26_capture_published_generator_schemas.py``, which wrote
 # ``tests/fixtures/juniper_data_tabular_generator_schemas.json``. The tool checked that every file the wheel
 # installs under ``juniper_data/`` is byte-identical to release tag ``v0.17.1`` (``381e660b``). The six above name
-# a source commit; this one names a release, because a release is what a deployment runs.
+# a source commit; this one names a release, because a release is what a deployment runs. Re-captured 2026-12-11
+# from the published 0.18.0 wheel (sha256 ``2f9855c9...``, byte-identical to release tag ``v0.18.0`` =
+# ``5d842200``): only ``symbols``'s description moved, so the entry's names and defaults stand.
 #
 # ``mnist`` -- the second rank-2 entry (juniper-canopy#778), closing the same F-C3 gap. The restart modal rendered
 # Noise for it and cascor forwarded the value, but juniper-data's ``MnistParams`` (generator ``3.0.0``, 13
 # properties) declares no ``noise``, so it was dropped without a word. Captured 2026-11-03 from the same published
 # wheel by the same tool into the same fixture, which now holds both generators; ``equities`` came back identical.
-# The wheel was installed with ``[api]`` only: the schema reads without the ``[mnist]`` extra, which gates
+# The 2026-12-11 re-capture from 0.18.0 returned ``mnist`` identical. The wheel was installed with ``[api]`` only: the schema reads without the ``[mnist]`` extra, which gates
 # generating ``mnist`` and nothing else (``_UNAVAILABLE_REASONS``). Unlike ``equities`` it declares ``n_samples``,
 # which cascor forwards to juniper-data under that name, so the restart modal keeps Samples for it and loses only
 # Noise. ``flatten`` stays pinned as canopy#623 left it: ``SHAPE_DETERMINING_FIELDS`` withholds it from the form
@@ -588,7 +595,7 @@ DECLARED_PARAM_DEFAULTS: dict[str, dict[str, Any]] = {
     "irregular_sine": {"n_steps": 2000, "lookback": 32, "horizon": 1, "sample_dt": 1.0, "train_ratio": 0.8, "val_ratio": 0.1, "seed": 0, "scaling": "identity", "jitter": 0.5, "n_components": 3, "frequencies": None, "amplitudes": None, "phases": None, "noise_std": 0.0},
     "ar_p": {"n_steps": 2000, "lookback": 32, "horizon": 1, "sample_dt": 1.0, "train_ratio": 0.8, "val_ratio": 0.1, "seed": 0, "scaling": "identity", "coefficients": [0.5, -0.3], "const": 0.0, "sigma": 0.1, "burn_in": 100},
     "delay_product": {"n_steps": 2000, "lookback": 32, "horizon": 1, "sample_dt": 1.0, "train_ratio": 0.8, "val_ratio": 0.1, "seed": 0, "scaling": "identity", "lag1": 2, "lag2": 8, "jitter": 0.5, "n_components": 3, "frequencies": None, "amplitudes": None, "phases": None, "noise_std": 0.0},
-    "equities_seq": {"symbols": None, "start_date": "2000-01-01", "end_date": None, "purchase_date": "2000-01-03", "basis_price_field": "close", "fundamentals_fill": "nan", "regression_target": "next_close", "week52_window": 252, "normalize_features": False, "max_symbols": 14, "incomplete_rows": None, "allow_truncation": None, "use_cache": True, "train_ratio": 0.8, "val_ratio": 0.1, "test_ratio": 0.1, "seed": 42, "lookback": 64},
+    "equities_seq": {"symbols": None, "start_date": "2000-01-01", "end_date": None, "purchase_date": "2000-01-03", "basis_price_field": "close", "fundamentals_fill": "nan", "regression_target": "next_close", "week52_window": 252, "normalize_features": False, "max_symbols": 14, "incomplete_rows": None, "allow_truncation": None, "use_cache": True, "train_ratio": 0.8, "val_ratio": 0.1, "test_ratio": 0.1, "seed": 42, "lookback": 64, "feature_set": "levels"},
     "equities": {"symbols": None, "start_date": "2000-01-01", "end_date": None, "purchase_date": "2000-01-03", "basis_price_field": "close", "fundamentals_fill": "nan", "regression_target": "next_close", "week52_window": 252, "normalize_features": False, "max_symbols": 14, "incomplete_rows": None, "allow_truncation": None, "use_cache": True, "train_ratio": 0.8, "val_ratio": 0.1, "test_ratio": 0.1, "seed": 42},
     "mnist": {"sizing_mode": "carve", "val_percent": 40.0, "test_percent": 30.0, "val_ratio": 0.1, "dataset": "mnist", "n_samples": None, "flatten": True, "normalize": True, "one_hot_labels": True, "seed": 42, "train_ratio": 0.8, "test_ratio": 0.1, "shuffle": True},
 }
@@ -598,10 +605,13 @@ DECLARED_PARAM_DEFAULTS: dict[str, dict[str, Any]] = {
 # filtering against. ``DECLARED_PARAMS_SOURCE`` is the six sequence generators' capture, and keeps its name
 # because the recurrence tests pin it. ``EQUITIES_DECLARED_PARAMS_SOURCE`` is the release ``equities`` was
 # captured from, and ``MNIST_DECLARED_PARAMS_SOURCE`` the same release, read again on the day ``mnist`` joined the
-# capture (juniper-canopy#778). That re-capture returned ``equities`` unchanged, so its source still stands.
-DECLARED_PARAMS_SOURCE: str = "juniper-data 462da218 (main, 2026-10-08); identical at v0.16.0"
-EQUITIES_DECLARED_PARAMS_SOURCE: str = "juniper-data 0.17.1 (published wheel; release tag v0.17.1 = 381e660b), captured 2026-10-26"
-MNIST_DECLARED_PARAMS_SOURCE: str = "juniper-data 0.17.1 (published wheel; release tag v0.17.1 = 381e660b), captured 2026-11-03"
+# capture (juniper-canopy#778). That re-capture read the same release and returned ``equities`` unchanged, so its
+# source stood. A re-capture from a NEW release moves every source in its fixture, changed entry or not: the tests
+# require each source to name the release and the commit its fixture's provenance names. So the 2026-12-11
+# re-capture from juniper-data 0.18.0 moved all three, although only ``equities_seq``'s entry changed.
+DECLARED_PARAMS_SOURCE: str = "juniper-data 5d842200 (release tag v0.18.0), captured 2026-12-11"
+EQUITIES_DECLARED_PARAMS_SOURCE: str = "juniper-data 0.18.0 (published wheel; release tag v0.18.0 = 5d842200), captured 2026-12-11"
+MNIST_DECLARED_PARAMS_SOURCE: str = "juniper-data 0.18.0 (published wheel; release tag v0.18.0 = 5d842200), captured 2026-12-11"
 DECLARED_PARAMS_SOURCES: dict[str, str] = {
     **dict.fromkeys(("multi_sine", "mackey_glass", "irregular_sine", "ar_p", "delay_product", "equities_seq"), DECLARED_PARAMS_SOURCE),
     "equities": EQUITIES_DECLARED_PARAMS_SOURCE,
