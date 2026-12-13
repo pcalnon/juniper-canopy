@@ -108,7 +108,7 @@ class TestTheDeclarationMatchesJuniperData:
         # THE risk row. A field juniper-data's EquitiesSeqParams has and canopy does not declare would
         # be dropped from every request that set it -- the filter would discard operator intent.
         upstream = list(CAPTURED["equities_seq"]["schema"]["properties"])
-        assert len(upstream) == 18, f"the capture holds {len(upstream)} equities_seq fields; 18 at juniper-data 462da218 -- {RECAPTURE}"
+        assert len(upstream) == 19, f"the capture holds {len(upstream)} equities_seq fields; 19 at juniper-data 0.18.0 (5d842200), whose feature_set made the 19th -- {RECAPTURE}"
         missing = [name for name in upstream if name not in DECLARED_PARAM_DEFAULTS["equities_seq"]]
         assert not missing, f"juniper-data's equities_seq declares {missing} and canopy does not; the filter would drop them -- {RECAPTURE}"
 
@@ -136,7 +136,7 @@ class TestTheDeclarationMatchesJuniperData:
         # juniper-canopy#736: the cascor path filters flat ``equities`` by this entry, so a field juniper-data's
         # EquitiesParams has and canopy lacks would be withheld from every staging body that set it.
         upstream = list(CAPTURED["equities"]["schema"]["properties"])
-        assert len(upstream) == 17, f"the capture holds {len(upstream)} equities fields; 17 at juniper-data 0.17.1 -- {RECAPTURE}"
+        assert len(upstream) == 17, f"the capture holds {len(upstream)} equities fields; 17 at juniper-data 0.17.1 and 0.18.0 -- {RECAPTURE}"
         assert CAPTURED["equities"]["version"] == "5.0.0"
         assert not {"n_samples", "noise"} & set(upstream), "flat equities declares n_samples / noise now: the restart modal and the cascor filter withhold them, and must not"
 
@@ -144,7 +144,7 @@ class TestTheDeclarationMatchesJuniperData:
         # juniper-canopy#778: the cascor path filters mnist by this entry too, and the restart modal reads it to decide
         # which typed fields mnist gets. MnistParams declares n_samples, so Samples stays, and no noise, so Noise goes.
         upstream = list(CAPTURED["mnist"]["schema"]["properties"])
-        assert len(upstream) == 13, f"the capture holds {len(upstream)} mnist fields; 13 at juniper-data 0.17.1 -- {RECAPTURE}"
+        assert len(upstream) == 13, f"the capture holds {len(upstream)} mnist fields; 13 at juniper-data 0.17.1 and 0.18.0 -- {RECAPTURE}"
         assert CAPTURED["mnist"]["version"] == "3.0.0"
         assert "n_samples" in upstream and "noise" not in upstream, "mnist's n_samples / noise moved: the restart modal's Samples and Noise follow them, so re-check both"
         assert "flatten" in upstream, "the registry seeds flatten for mnist (its rank-2 declaration); an undeclared seed key would be withheld"
