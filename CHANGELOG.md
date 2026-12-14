@@ -51,6 +51,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The juniper-data schema drift check passes again, and canopy forwards `equities_seq`'s `feature_set`.**
+  juniper-data 0.18.0 turned `.github/workflows/juniper-data-schema-drift.yml` red from its publish on 2026-12-07 (the
+  release's own dispatch, then every daily run): `equities_seq` gained `feature_set` (default `"levels"`; the opt-in
+  scale-free columns of juniper-data#560, shipped by juniper-data#564), and `equities_seq`'s description and both
+  equities generators' `symbols` description moved. Until this re-capture canopy withheld `feature_set` from every
+  request that set it, as the drift check said it would.
+  - Both snapshots are re-captured with the commands the check prints.
+    `util/ad-hoc/2026-10-08_capture_sequence_generator_schemas.py` read release tag `v0.18.0` (`5d842200`) into
+    `src/tests/fixtures/juniper_data_sequence_generator_schemas.json`.
+    `util/ad-hoc/2026-10-26_capture_published_generator_schemas.py` read the published 0.18.0 wheel (sha256
+    `2f9855c9…`, equal to PyPI's; its 101 package files byte-identical to the tag) into
+    `src/tests/fixtures/juniper_data_tabular_generator_schemas.json`.
+  - `DECLARED_PARAM_DEFAULTS["equities_seq"]` gains `"feature_set": "levels"`. Every other entry came back identical,
+    names and defaults, including the five synthetics, `equities` and `mnist`.
+  - The three source strings now name 0.18.0, because the capture pins require each to name the release and commit of
+    its fixture's provenance: `DECLARED_PARAMS_SOURCE`, `EQUITIES_DECLARED_PARAMS_SOURCE` and
+    `MNIST_DECLARED_PARAMS_SOURCE`. `test_equities_seq_declares_every_field_juniper_data_has` expects 19 fields, not 18.
+    `docs/REFERENCE.md`, `docs/USER_MANUAL.md` and `docs/api/API_REFERENCE.md` quote the new sources.
+  - `util/check_juniper_data_generator_schemas.py --expected-version 0.18.0` reports no drift in the 8 generators.
+    With `feature_set` taken back out of the declaration, four tests in `test_recurrence_request.py` fail.
+
 - **A Start issued while a Reset is still stopping the demo's training thread now waits for the Reset and trains,
   instead of ending COMPLETED at epoch 0** (the Overtoad's ruling 54 of 2026-11-30, "Product fix + test
   (Recommended)", with its R54-Q2, "Wait (Recommended)", in juniper-ml's Cursor flood-4 arc; their record is ruling 54
