@@ -339,7 +339,7 @@ The registry seed is `{"flatten": true}` (`model_registry`). The form never rend
 
 The `[mnist]` extra gates generation, not the schema read. `_UNAVAILABLE_REASONS["mnist"]` stays "needs juniper-data's optional dataset extra". Demo mode records the posted body and does not shape it.
 
-The capture is `MNIST_DECLARED_PARAMS_SOURCE`: juniper-data 0.17.1, published wheel, release tag `v0.17.1`, captured 2026-11-03, in `src/tests/fixtures/juniper_data_tabular_generator_schemas.json`. `equities` in that fixture is unchanged apart from the capture date. The drift check is `util/check_juniper_data_generator_schemas.py`.
+The capture is `MNIST_DECLARED_PARAMS_SOURCE`: juniper-data 0.18.0, published wheel, release tag `v0.18.0`, captured 2026-12-11, in `src/tests/fixtures/juniper_data_tabular_generator_schemas.json`. Both entries in that fixture came back from 0.18.0 with the names and defaults 0.17.1 gave them; only `equities`' `symbols` description moved. The drift check is `util/check_juniper_data_generator_schemas.py`.
 
 | Document | Purpose |
 | --- | --- |
