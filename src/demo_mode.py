@@ -6,12 +6,12 @@
 # Purpose:       Monitoring and Diagnostic Frontend for Cascade Correlation Neural Network
 #
 # Author:        Paul Calnon
-# Version:       0.1.2
+# Version:       0.1.3
 # File Name:     demo_mode.py
 # File Path:     ${HOME}/Development/python/Juniper/juniper-canopy/src/
 #
 # Date Created:  2025-10-22
-# Last Modified: 2026-12-03
+# Last Modified: 2026-12-14
 #
 # License:       MIT License
 # Copyright:     Copyright (c) 2024,2025,2026 Paul Calnon
@@ -36,7 +36,8 @@
 #             - stop()   - Stop training completely
 #             - reset()  - Reset to initial state
 #             They run one at a time: a command issued while another is running waits
-#             for it to finish (see _serialized_control).
+#             for it to finish (see _serialized_control). A stop or reset reaches a
+#             training candidate at its next optimizer step (see _train_candidate).
 #         Usage:
 #             from demo_mode import DemoMode
 #             demo = DemoMode()
@@ -60,7 +61,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -145,6 +146,9 @@ class MockCascorNetwork:
         # Dataset storage
         self.train_x = None
         self.train_y = None
+
+        # The candidate pool's stop check, while one of its candidates trains (see train_candidate_pool).
+        self._candidate_stop_check: Optional[Callable[[], bool]] = None
 
     @property
     def output_weights(self):
@@ -325,7 +329,17 @@ class MockCascorNetwork:
             }
 
             if self.train_x is not None and self.train_y is not None:
-                correlation = self._train_candidate(unit, steps=candidate_steps, lr=0.01)
+                # The stop check reaches the candidate's optimizer loop through an attribute rather than an argument,
+                # so _train_candidate keeps the (unit, steps, lr) signature that tests replace it with.
+                self._candidate_stop_check = stop_check
+                try:
+                    correlation = self._train_candidate(unit, steps=candidate_steps, lr=0.01)
+                finally:
+                    self._candidate_stop_check = None
+                # A candidate cut short by a stop is no result: return None, as a stop between candidates does, so a
+                # stopped run never installs it.
+                if stop_check and stop_check():
+                    return None
                 if correlation > best_correlation:
                     best_correlation = correlation
                     best_unit = unit
@@ -451,7 +465,12 @@ class MockCascorNetwork:
         best_weights = unit["weights"].clone()
         best_bias = unit["bias"].clone()
 
+        # A stop reaches the candidate at its next optimizer step, so a demo stop or reset waits for one step, not for
+        # the rest of the candidate (its thread join gives up after DEMO_THREAD_JOIN_TIMEOUT).
+        stop_check = self._candidate_stop_check
         for _ in range(steps):
+            if stop_check is not None and stop_check():
+                break
             optimizer.zero_grad()
 
             # Forward through candidate unit
@@ -1708,8 +1727,18 @@ class DemoMode:
             reset: If True, reset all histories and state to fresh start
 
         Returns:
-            Initial state snapshot after reset
+            Initial state snapshot after reset, or the current state with ``ok`` False and an ``error`` when the
+            previous run's training thread is still stopping.
         """
+        # A training thread that was told to stop and outlived its join (a stop or reset whose join timed out) must end
+        # before a run starts. Otherwise this start would clear its stop flag, so the old thread trains on, and would
+        # start no thread of its own while that one lives. Wait for it as long as a stop does; if it still runs, refuse.
+        if self.thread is not None and self.thread.is_alive() and self._stop.is_set():
+            self.thread.join(timeout=BackendConstants.DEMO_THREAD_JOIN_TIMEOUT)
+            if self.thread.is_alive():
+                self.logger.warning("Demo start refused: the previous run's training thread has not stopped yet")
+                return {**self.get_current_state(), "ok": False, "error": "the previous run is still stopping; try again"}
+
         # Handle FSM transition
         if reset and not self.state_machine.handle_command(Command.RESET):
             self.logger.error("FSM: Failed to reset before start")
@@ -1959,7 +1988,10 @@ class DemoMode:
         # primitives in sync from the perspective of every reader.
         with self._lock:
             self.is_running = False
-            self._stop.clear()
+            # The stop flag stays set while a training thread that outlived its join still runs: cleared, it would let
+            # that thread train on. start() clears it once the thread has ended.
+            if not (self.thread is not None and self.thread.is_alive()):
+                self._stop.clear()
             self._pause.clear()
 
     def _broadcast_status(self, status: str):

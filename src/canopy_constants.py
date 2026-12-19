@@ -535,10 +535,27 @@ class DashboardConstants:
 
     # ── HTTP request timeouts for dashboard manager (seconds) ──
     # POST timeout for short-lived training control commands
-    # (start/pause/stop/resume/reset).
-    DASHBOARD_POST_TIMEOUT: Final[int] = 2
-    # Threshold (seconds) after which a loading button is force-reset.
-    DASHBOARD_TIMEOUT_THRESHOLD: Final[float] = 2.0
+    # (start/pause/stop/resume/reset), used only by the server-side button
+    # handler (the clientside REST fallback's fetch has no timeout). Kept at
+    # /ws/control's budget for stop/pause/resume/reset
+    # (``settings.ws_control_stop_timeout``, 7.0 s): a demo stop or reset can
+    # wait out the whole training-thread join
+    # (``BackendConstants.DEMO_THREAD_JOIN_TIMEOUT``, 5.0 s), and a POST that gave
+    # up sooner reported a failure for a command that then ran. The REST routes
+    # it reaches (``/api/train/<command>``) have no budget of their own, and a
+    # demo command queued behind another under the control lock waits for both
+    # (a stop behind a reset: two joins, about 10 s), so a POST can still give
+    # up on a command that then runs.
+    DASHBOARD_POST_TIMEOUT: Final[int] = 7
+    # Threshold (seconds) after which a loading button is force-reset: the
+    # 7.0 s stop/pause/resume/reset budget plus 1.0 s, so the sweep never
+    # releases one of those buttons while its command is still inside its
+    # budget. Start's budget is 10 s (``settings.ws_control_start_timeout``):
+    # over /ws/control its "still running" frame at 2 s restarts this clock,
+    # but a Start sent over REST can still be released at 8 s. It is the
+    # backstop: the command's outcome (success or failure) releases the
+    # button first.
+    DASHBOARD_TIMEOUT_THRESHOLD: Final[float] = 8.0
     # Long POST timeout for set_params with retry. Higher because the backend
     # may need to reconfigure the cascor session.
     DASHBOARD_LONG_POST_TIMEOUT: Final[int] = 10

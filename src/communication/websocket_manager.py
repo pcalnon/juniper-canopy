@@ -1162,6 +1162,58 @@ def create_command_response_message(
     return msg
 
 
+def create_command_progress_message(
+    command: str,
+    status: str,
+    *,
+    command_id: Optional[str] = None,
+    elapsed_seconds: Optional[float] = None,
+    data: Optional[Dict[str, Any]] = None,
+    error: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Create a ``command_progress`` frame for one /ws/control command.
+
+    A /ws/control command gets exactly one ``command_response``. This frame is in addition to it, never instead of
+    it, so a client that does not know the type can ignore it (``websocket_client.js`` buffers an unknown type and
+    calls no handler). It is keyed by the command's ``command_id``. Two cases send it:
+
+    * ``status`` ``"running"``: the command is still running when its progress threshold passes
+      (``settings.ws_control_progress_after``). Sent once, before the command's ``command_response``; ``message`` reads
+      ``"still running, waiting for <command>"``.
+    * ``status`` ``"completed"`` or ``"failed"``: the real outcome of a command that outlived its budget. Its
+      ``command_response`` was an error with ``code`` ``"timeout"``; the command went on running in its worker thread,
+      and this frame reports how it ended, with its ``result`` or its ``error``.
+
+    Args:
+        command: The command (``start``, ``stop``, ``pause``, ``resume`` or ``reset``).
+        status: ``"running"``, ``"completed"`` or ``"failed"``.
+        command_id: The id the client sent with the command, echoed so the client can route the frame.
+        elapsed_seconds: Seconds since the server received the command.
+        data: The command's result (a late ``"completed"`` or ``"failed"`` outcome).
+        error: Why the command failed (a late ``"failed"`` outcome).
+
+    Returns:
+        Standardized message dictionary
+
+    Example:
+        >>> msg = create_command_progress_message("reset", "running", command_id="c-1", elapsed_seconds=2.0)
+        >>> msg["type"], msg["data"]["status"], msg["data"]["message"]
+        ('command_progress', 'running', 'still running, waiting for reset')
+    """
+    msg: Dict[str, Any] = {"type": "command_progress", "timestamp": time.time(), "data": {"command": command, "status": status}}
+    if command_id is not None:
+        msg["data"]["command_id"] = command_id
+    if status == "running":
+        msg["data"]["message"] = f"still running, waiting for {command}"
+    if elapsed_seconds is not None:
+        msg["data"]["elapsed_seconds"] = elapsed_seconds
+    if data:
+        msg["data"]["result"] = data
+    if error:
+        msg["data"]["error"] = error
+    return msg
+
+
 def create_stats_message(stats: Dict[str, Any]) -> Dict[str, Any]:
     """
     Create a standardized network statistics message.

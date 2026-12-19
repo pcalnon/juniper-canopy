@@ -160,6 +160,12 @@ function(start_clicks, pause_clicks, stop_clicks, resume_clicks, reset_clicks, l
                     // sentence (which symbols, how many rows) for the partial-data prompt.
                     data: { last: triggerId, ts: Date.now() / 1000.0, success: false, command: command, detail: String(detail || '').slice(0, 300), detail_full: String(detail || '').slice(0, 4000) }
                 });
+                // The command is over, so its button is released here, as a success
+                // ack releases it: the interval sweep (DASHBOARD_TIMEOUT_THRESHOLD)
+                // waits longer than the 7 s command budget and is only the backstop.
+                var released = Object.assign({}, newStates);
+                released[command] = { disabled: false, loading: false, timestamp: 0 };
+                dc.set_props('button-states', { data: released });
             }
         } catch (e) {
             console.error('[Phase D] reportFailure failed for ' + command + ':', e);
@@ -185,6 +191,40 @@ function(start_clicks, pause_clicks, stop_clicks, resume_clicks, reset_clicks, l
             }
         } catch (e) {
             console.error('[Phase D] reportSuccess failed for ' + command + ':', e);
+        }
+    }
+
+    // The app is still running the command: show "Still running, waiting for
+    // <command>." and keep the button loading (its sweep clock restarts here)
+    // until the command's outcome replaces both.
+    function reportPending(detail) {
+        try {
+            if (dc && typeof dc.set_props === 'function') {
+                dc.set_props('training-control-action', {
+                    data: { last: triggerId, ts: Date.now() / 1000.0, success: null, pending: true, command: command, detail: String(detail || '').slice(0, 300) }
+                });
+                var held = Object.assign({}, newStates);
+                held[command] = { disabled: true, loading: true, timestamp: Date.now() / 1000.0 };
+                dc.set_props('button-states', { data: held });
+            }
+        } catch (e) {
+            console.error('[Phase D] reportPending failed for ' + command + ':', e);
+        }
+    }
+
+    // This click's command_progress frames (websocket_client.js routes them by
+    // command_id): "running" while the server still runs the command, then,
+    // after a "timed out" answer, the command's real outcome.
+    function onProgress(p) {
+        if (!p) {
+            return;
+        }
+        if (p.status === 'running') {
+            reportPending(p.message || ('still running, waiting for ' + command));
+        } else if (p.status === 'completed') {
+            reportSuccess('ws', p.command_id || commandId);
+        } else {
+            reportFailure(p.error || 'command failed');
         }
     }
 
@@ -259,7 +299,7 @@ function(start_clicks, pause_clicks, stop_clicks, resume_clicks, reset_clicks, l
             if (command === 'start' && oneshot_start_body) {
                 sendMsg.params = oneshot_start_body;
             }
-            var sendPromise = ws.send(sendMsg);
+            var sendPromise = ws.send(sendMsg, { onProgress: onProgress });
             if (sendPromise && typeof sendPromise.then === 'function') {
                 sendPromise
                     .then(function(data) {
@@ -276,6 +316,11 @@ function(start_clicks, pause_clicks, stop_clicks, resume_clicks, reset_clicks, l
                         // so surface it to the operator instead.
                         if (err && err.transport) {
                             restFallback('WS transport failure: ' + (err && err.message));
+                        } else if (err && err.code === 'timeout') {
+                            // The budget ran out, but the server is still running the command,
+                            // so this is not a failure (it used to read "<X> failed." and then
+                            // ran anyway). Its outcome follows as a command_progress frame.
+                            reportPending('still running past its budget, waiting for ' + command);
                         } else {
                             console.warn('[Phase D] WS business rejection (' + command + '):', err && err.message);
                             reportFailure((err && err.message) || 'command rejected');
@@ -8718,7 +8763,15 @@ class DashboardManager:
         successful command dismisses any stale error — because the optimistic button
         state and the status broadcast already convey success. Only *failures* get an
         alert. See notes/CANOPY_TRAINING_CONTROL_ERROR_SURFACING_DESIGN_2026-06-14.md.
+
+        A command the app is still running (``pending`` True: its ``/ws/control``
+        command_progress frame said "running", or its budget ran out while it ran) gets
+        an info alert, "Still running, waiting for <command>.", with no ``duration``:
+        the command's outcome replaces it (nothing on success, the danger alert on
+        failure).
         """
+        if action and action.get("pending"):
+            return dbc.Alert([html.Strong("Still running, "), html.Span(f"waiting for {action.get('command') or 'the command'}.")], color="info", dismissable=True)
         if not action or action.get("success", True):
             return None
         command = action.get("command") or ""

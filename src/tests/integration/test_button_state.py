@@ -159,12 +159,14 @@ class TestButtonStateIntegration:
             assert button_states["start"]["loading"] is True
             assert button_states["start"]["timestamp"] > 0
 
-            # Simulate button was pressed 2.5 seconds ago (exceeds 2s timeout)
+            # Simulate a button pressed longer ago than the sweep's threshold
+            from canopy_constants import DashboardConstants
+
             button_states_with_old_timestamp = button_states.copy()
             button_states_with_old_timestamp["start"] = {
                 "disabled": True,
                 "loading": True,
-                "timestamp": time.time() - 2.5,
+                "timestamp": time.time() - (DashboardConstants.DASHBOARD_TIMEOUT_THRESHOLD + 0.5),
             }
 
             new_states = dashboard._handle_button_timeout_and_acks_handler(

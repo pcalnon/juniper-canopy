@@ -38,6 +38,14 @@ class CascorWebSocket {
 
         // Phase D §S10: per-command correlation map (command_id → pending promise)
         this._pendingCommands = new Map();
+        // command_id → the sender's onProgress (send()'s options), for the
+        // command_progress frames of /ws/control: "running" while the server
+        // still runs a command, and the outcome of a command answered "timed
+        // out". A listener outlives its pending entry only after a "timeout"
+        // answer, until that outcome lands. Bounded like _chunkGroups: the
+        // oldest listener is dropped at the cap.
+        this._progressListeners = new Map();
+        this._maxProgressListeners = 32;
 
         // GAP-WS-18: chunked_message reassembly. Server splits oversized
         // broadcasts (~64 KB+) into a sequence of chunked_message envelopes
@@ -224,6 +232,25 @@ class CascorWebSocket {
             // resolution, observability) see the envelope.
         }
 
+        // command_progress: "running" while the server still runs a command,
+        // or, after a command_response that said "timed out" (code timeout),
+        // how the command really ended ("completed" / "failed"). Routed by
+        // command_id to the sender's onProgress; the outcome is the last frame
+        // for that id. A frame for an id with no listener is ignored.
+        if (type === 'command_progress' && data && data.command_id) {
+            var progressListener = this._progressListeners.get(data.command_id);
+            if (progressListener) {
+                if (data.status !== 'running') {
+                    this._progressListeners.delete(data.command_id);
+                }
+                try {
+                    progressListener(data);
+                } catch (err) {
+                    console.error('[CascorWS] progress listener error:', err);
+                }
+            }
+        }
+
         // Phase B: capture server_instance_id from connection_established
         if (type === 'connection_established' && data && data.server_instance_id) {
             this._serverInstanceId = data.server_instance_id;
@@ -394,19 +421,30 @@ class CascorWebSocket {
      *
      * Auto-generates a command_id (UUIDv4-ish) if the caller did not supply
      * one. Picks a per-command timeout matching the server-side budget:
-     * start=10s, set_params=1s, everything else=2s. The promise resolves
-     * with the command_response `data` block on success, or rejects on
-     * timeout / disconnect / server error envelope.
+     * start=10s, set_params=1s, everything else=7s, each plus 1s of slack, so
+     * the server's own answer (a "timed out" one included) arrives first for a
+     * command the server starts on receipt. A command sent while another still
+     * runs on this socket waits for it before its own budget starts, so this
+     * timer can fire first and the command is re-sent over REST. The
+     * promise resolves with the command_response `data` block on success, or
+     * rejects on timeout / disconnect / server error envelope. A rejection
+     * whose `code` is 'timeout' is not the end of the command: it is still
+     * running on the server, and its outcome follows as a command_progress
+     * frame to `options.onProgress`.
      *
      * @param {object} message - Message body; must include `command`. If
      *   `command_id` is omitted one will be generated. Extra keys (`params`,
      *   `reset`) are forwarded to the server untouched.
+     * @param {object} [options] - `onProgress(data)` receives this command's
+     *   command_progress frames (`data.status` 'running', then, after a
+     *   'timeout' rejection, 'completed' or 'failed').
      * @returns {Promise<object>} Resolves with the response data block.
      */
-    send(message) {
+    send(message, options) {
         var self = this;
         var cmd = message && message.command;
         var commandId = (message && message.command_id) || CascorWebSocket._uuidv4();
+        var onProgress = (options && typeof options.onProgress === 'function') ? options.onProgress : null;
         var payload = Object.assign({}, message, { command_id: commandId });
         // Phase D §S10.1 per-command ceilings — add 1s scheduling slack
         var perCommandTimeoutMs;
@@ -415,7 +453,7 @@ class CascorWebSocket {
         } else if (cmd === 'set_params') {
             perCommandTimeoutMs = 2000;
         } else {
-            perCommandTimeoutMs = 3000;
+            perCommandTimeoutMs = 8000;
         }
         return new Promise(function(resolve, reject) {
             if (!self.ws || self.ws.readyState !== WebSocket.OPEN) {
@@ -446,6 +484,7 @@ class CascorWebSocket {
                     return;
                 }
                 self._pendingCommands.delete(commandId);
+                self._progressListeners.delete(commandId);
                 var timeoutErr = new Error('Command timeout (no command_response for ' + commandId + ')');
                 timeoutErr.transport = true;
                 reject(timeoutErr);
@@ -458,11 +497,18 @@ class CascorWebSocket {
                 command: cmd,
                 sentAt: Date.now(),
             });
+            if (onProgress) {
+                if (self._progressListeners.size >= self._maxProgressListeners) {
+                    self._progressListeners.delete(self._progressListeners.keys().next().value);
+                }
+                self._progressListeners.set(commandId, onProgress);
+            }
             try {
                 self.ws.send(JSON.stringify(payload));
             } catch (err) {
                 clearTimeout(timeoutHandle);
                 self._pendingCommands.delete(commandId);
+                self._progressListeners.delete(commandId);
                 if (err && typeof err === 'object') {
                     err.transport = true;
                 }
@@ -495,6 +541,12 @@ class CascorWebSocket {
         } else {
             pending.resolve(data);
         }
+        // A command answered "timed out" (code timeout) is still running on the
+        // server, and its outcome follows as a command_progress frame: keep its
+        // listener for that. Any other answer is the command's last word.
+        if (!(data.status === 'error' && data.code === 'timeout')) {
+            this._progressListeners.delete(data.command_id);
+        }
         return true;
     }
 
@@ -516,6 +568,9 @@ class CascorWebSocket {
             pending.reject(err);
         });
         this._pendingCommands.clear();
+        // A closed socket carries no late outcome: the server drops the
+        // outcomes it still owed this connection.
+        this._progressListeners.clear();
     }
 
     static _uuidv4() {
