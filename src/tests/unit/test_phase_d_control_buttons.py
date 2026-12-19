@@ -9,7 +9,7 @@ Covers the canopy-side upgrades that ship the server half of Phase D:
 3. ``/ws/control`` endpoint behavior via ``TestClient``: ``command_id`` echo,
    ``code:"unknown_command"`` on rejection, ``set_params`` command routing
    through the adapter.
-4. Per-command timeouts (start=10s, stop/pause/resume/reset=2s,
+4. Per-command timeouts (start=10s, stop/pause/resume/reset=7s,
    set_params=1s) enforced by ``asyncio.wait_for``; hanging commands emit
    ``command_response{status:"error", error:"...timed out..."}`` while
    leaving the connection open for the next command.
@@ -131,7 +131,7 @@ class TestFeatureFlag:
 
         settings = get_settings()
         assert settings.ws_control_start_timeout == 10.0
-        assert settings.ws_control_stop_timeout == 2.0
+        assert settings.ws_control_stop_timeout == 7.0
         assert settings.ws_control_set_params_timeout == 1.0
 
     def test_phase_c_and_phase_d_flags_independent(self):

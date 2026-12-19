@@ -51,6 +51,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A demo Stop or Reset now ends at the running candidate's next optimizer step, and a command still running when its
+  answer is due reads "Still running, waiting for <command>." and then shows how it really ended, instead of "<X>
+  failed."** (the Overtoad's ruling S24-Q3 of 2026-12-13, "Hybrid, stop always (Recommended)", which settles R54-Q3,
+  the item ruling 54 left open. R54-Q3's record is section 8 of juniper-ml's
+  `notes/JUNIPER_2026-11-06_JUNIPER-ECOSYSTEM_CURSOR-FLOOD-4-DISPOSITION.md`, which does not record S24-Q3 yet; the
+  ruling is quoted in juniper-ml's
+  `prompts/thread-handoff_automated-prompts/HANDOFF_2026-12-13_flood4-session24-all-27-cursor-prs-landed-rulings-s24-followups-next.md`.)
+  `/ws/control` gave stop, pause, resume and reset 2.0 s, while a demo stop or reset can wait out the training-thread
+  join (`BackendConstants.DEMO_THREAD_JOIN_TIMEOUT`, 5.0 s). Such a command was answered "Command timed out after
+  2.0s", the dashboard said "Reset failed.", and the command ran anyway; when the browser's own 3 s timer fired first,
+  the command was re-sent over REST and ran twice. A candidate that outlived the join froze the run or kept it
+  training under STOPPED: the reset cleared the stop flag under the live thread, and the next start reused that
+  thread.
+  - Stop within a step (`src/demo_mode.py` 0.1.3): `train_candidate_pool` hands its stop check to the candidate, which
+    checks it at every optimizer step, and a pool cut short returns `None`, so a stopped run never installs that
+    candidate. The stop flag stays set while a training thread that outlived its join still runs, and `start()` waits
+    for such a thread as a stop does (up to 5.0 s), then refuses with "the previous run is still stopping; try again"
+    if it still runs (an `ok: False` result: HTTP 409 on `/api/train/start`, `code` `command_failed` on
+    `/ws/control`). A start while a run that nobody stopped is training does not wait.
+  - The budget (`src/settings.py`): `ws_control_stop_timeout` 2.0 -> 7.0 s, the 5.0 s join plus the old 2.0 s. The
+    clocks that wait for the same commands do not give up before it: the browser's timer in `websocket_client.js`
+    (3000 -> 8000 ms), `DashboardConstants.DASHBOARD_POST_TIMEOUT` (2 -> 7 s, equal to the budget; the REST routes it
+    reaches have no budget of their own) and the button sweep's `DASHBOARD_TIMEOUT_THRESHOLD` (2.0 -> 8.0 s). So the
+    server's own answer to a command it starts on receipt arrives before the browser gives up, and that command is not
+    re-sent over REST; a command queued behind another on the same socket is not covered (below). A failure report now
+    releases its button itself, as a success ack does, since the sweep waits longer.
+  - "Still running" (`src/main.py`, `src/communication/websocket_manager.py`): a start, stop, pause, resume or reset
+    still running at `ws_control_progress_after` (new setting, 2.0 s, capped at half the command's budget) gets one
+    `command_progress` frame (`status` `running`, `message` "still running, waiting for <command>") before its
+    `command_response`. A command still waiting for an offload-gate slot or an executor thread at that threshold has
+    not started: it gets the frame when its worker starts it, and none if its answer comes first, so a command that
+    is then answered "not started" is never shown as running. The dashboard shows "Still running, waiting for
+    <command>." (an info alert, not auto-dismissed), keeps the button loading and restarts its sweep clock.
+  - The outcome that follows: a command still running when its budget runs out is answered "Command timed out after
+    7.0s" with the new `code` `timeout`. It goes on in its worker thread, and its outcome follows as a
+    `command_progress` frame, `completed` with its `result` or `failed` with its `error`, which replaces the "Still
+    running" alert. A command whose budget ran out before it started (waiting for an offload-gate slot or an executor
+    thread) is never run and is answered `code` `not_started`, "Command not started within <budget>s; it was not
+    run"; the worker and the handler each claim the command (`main._CommandClaim`), so that answer is always true. A
+    connection that closes gets no late outcome. `websocket_client.js`'s `send()` takes `{onProgress}` for these
+    frames and keeps at most 32 listeners.
+  - `src/observability.py` counts the new frame as `type="command_progress"` in `juniper_canopy_websocket_messages_total`
+    instead of `_other`.
+  - Tests (none bounded by the wall clock; each waits on the order of events, and only a hang reaches its 20 s bound):
+    `src/tests/unit/test_ws_control_budget_clocks.py` (6), `src/tests/unit/test_ws_control_still_running_and_late_outcome.py`
+    (14), `src/tests/unit/test_demo_mode_stop_within_a_step.py` (6), `src/tests/unit/frontend/test_ws_control_progress_clientside.py`
+    (10, under node, skipped without it) and `src/tests/integration/test_ws_control_progress_contract.py` (2, through the
+    real demo backend). Where a command must have started before its budget runs out, the test gives it a budget no
+    host reaches and moves the `/ws/control` handler's own clock to the end of that budget while the handler sends its
+    "running" frame. Tests that pinned the old values now read the new ones: `test_phase_d_control_buttons.py`'s
+    budget (7.0); seven button-sweep tests, which built a button pressed 2.5 to 5.0 s ago, now build it from
+    `DASHBOARD_TIMEOUT_THRESHOLD` (in `test_button_responsiveness.py`, `test_dashboard_manager.py`,
+    `test_dashboard_manager_95.py` (two, plus one whose labels said 2.5 s was expired), `test_dashboard_manager_handlers.py`,
+    `test_f003_control_button_ack.py` and the unmarked `src/tests/integration/test_button_state.py`, which CI never
+    selects); and `test_demo_mode_control_serialization.py` holds the old thread for the budget plus 0.5 s (7.5 s, was
+    2.5 s). `test_f005_ws_command_race.py` is unchanged: the code keeps `transport = false` inside its window.
+  - Measured (Python 3.13.13 unless named; every run serial): CI's unit lane (`-m "not requires_cascor and not requires_server
+    and not slow"` over src/tests/unit, regression, contract and performance) on canopy `main` 5d2c46c7: 8560 passed,
+    17 skipped; with this change, with CI's coverage flags: 8596 passed, 17 skipped, total coverage 96.85%, and the
+    per-file gate (`juniper-coverage-gap-map --enforce`, juniper-ci-tools 0.9.1) passes. Test by test, the head adds
+    the 36 new unit-lane tests (all pass) and changes no other outcome. On the previous code 28 of the 36 fail; the 8
+    that pass are relations the old values also met, controls and guards, and three of them are killed by a mutant
+    (the browser-timer and POST relations, and the start that must not wait for a run nobody stopped), the other five
+    by none. The integration lane: 567 passed, 41 skipped before; 569 passed, 41 skipped after (the 2 new tests, which
+    fail on the previous code). 45 one-line mutants of the change, each in its own copy of the tree, are all killed.
+    On Python 3.14.7 the touched and new test files give the same outcome before and after for every test both trees
+    have, and the 38 new tests pass (52 errors on both trees: that interpreter has no pytest-mock). Python 3.12 was not
+    run.
+  - Not covered: a command sent while another still runs on the same `/ws/control` socket starts its budget only when
+    the server reaches it (the handler takes one command at a time per connection), so during a stall the browser's
+    8 s timer can fire first and re-send it over REST, where it runs a second time; the REST fallback path shows no
+    "still running" (only `/ws/control` sends the frame); if the control socket closes while a command is past its
+    budget, its "Still running" alert stays until dismissed (the status bar still shows the run's state); a stall no
+    step check reaches (outside a candidate's optimizer loop) still waits for the join, and then shows "Still
+    running" and the outcome. What only a browser shows (Dash rendering the alert and replacing it) is tested only
+    through the clientside JavaScript under node.
+  - `docs/api/API_REFERENCE.md` (1.5.1), `docs/api/API_SCHEMAS.md` (1.2.1), `docs/USER_MANUAL.md` (0.27.1) and
+    `docs/demo/DEMO_MODE_MANUAL.md` (0.25.1) describe the frames, the budgets and what the user sees; the two API
+    documents' `/ws/control` response examples now show the `command_response` frame the server sends.
+
 - **The juniper-data schema drift check passes again, and canopy forwards `equities_seq`'s `feature_set`.**
   juniper-data 0.18.0 turned `.github/workflows/juniper-data-schema-drift.yml` red from its publish on 2026-12-07 (the
   release's own dispatch, then every daily run): `equities_seq` gained `feature_set` (default `"levels"`; the opt-in
@@ -103,9 +183,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `src/tests/ui/`, under the unit lane's selector, gave 1596 passed and 7 skipped before and after, test for test,
     and so did the integration lane (529 passed, 79 skipped). The unit lane, with coverage: 8541 passed and 24 skipped
     before, 8553 and 24 after (the new file's 12), total coverage 96.83% both times.
-  - Not changed (R54-Q3, "Record it, not now (Recommended)"): `/ws/control` still gives reset and stop 2.0 s while the
-    join can take 5.0 s, and a training thread that outlives its join is still reused by the next start. Both are an
-    open item in juniper-ml's `notes/JUNIPER_2026-11-06_JUNIPER-ECOSYSTEM_CURSOR-FLOOD-4-DISPOSITION.md`.
+  - Not changed by this fix (R54-Q3, "Record it, not now (Recommended)"): `/ws/control` still gave reset and stop 2.0 s
+    while the join can take 5.0 s, and a training thread that outlived its join was still reused by the next start.
+    Both were an open item in juniper-ml's `notes/JUNIPER_2026-11-06_JUNIPER-ECOSYSTEM_CURSOR-FLOOD-4-DISPOSITION.md`;
+    the entry above (ruling S24-Q3) fixes them.
 
 - **`docs/QUICK_START.md`'s "feature documentation" link reaches a heading again** (the Overtoad's ruling 51 of
   2026-11-30, "Links, then the checker (Recommended)", in juniper-ml's Cursor flood-4 arc, whose record is

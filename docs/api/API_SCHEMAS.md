@@ -1,7 +1,7 @@
 # API Response Schemas
 
-**Last Updated:** March 26, 2026  
-**Version:** 1.2.0  
+**Last Updated:** December 19, 2026  
+**Version:** 1.2.1  
 **Status:** Current
 
 ## Table of Contents
@@ -812,6 +812,17 @@ const ws = new WebSocket('ws://localhost:8050/ws/control');
 
 ```json
 {
+  "type": "command_response",
+  "timestamp": 1765680000.456,
+  "data": {
+    "command": "start",
+    "status": "success",
+    "command_id": "c-1",
+    "result": {
+      "is_running": true,
+      "current_epoch": 0
+    }
+  },
   "ok": true,
   "command": "start",
   "state": {
@@ -821,14 +832,48 @@ const ws = new WebSocket('ws://localhost:8050/ws/control');
 }
 ```
 
+The top-level `ok`, `command`, `state` and `error` repeat the `data` block for older clients.
+
 **Error Response (Server -> Client):**
 
 ```json
 {
+  "type": "command_response",
+  "timestamp": 1765680000.789,
+  "data": {
+    "command": "invalid_cmd",
+    "status": "error",
+    "command_id": "c-2",
+    "error": "Unknown command: invalid_cmd",
+    "code": "unknown_command"
+  },
   "ok": false,
+  "command": "invalid_cmd",
   "error": "Unknown command: invalid_cmd"
 }
 ```
+
+**Command Progress (Server -> Client):** sent for a `start`, `stop`, `pause`, `resume` or `reset` that is still running
+at its progress threshold (`status` `running`, once, before the response; a command that has not started by then
+gets it when it starts, and none if its response comes first), and for a command answered `code`
+`timeout` once it has finished (`status` `completed` with `result`, or `failed` with `error`):
+
+```json
+{
+  "type": "command_progress",
+  "timestamp": 1765680000.123,
+  "data": {
+    "command": "reset",
+    "command_id": "c-1",
+    "status": "running",
+    "message": "still running, waiting for reset",
+    "elapsed_seconds": 2.001
+  }
+}
+```
+
+An error response carries `code` `timeout` when the command outlived its budget (its outcome follows as a
+`command_progress` frame) and `not_started` when it never started and was not run (nothing follows).
 
 ## Error Responses
 

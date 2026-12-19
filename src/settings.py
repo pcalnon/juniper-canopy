@@ -350,8 +350,19 @@ class Settings(BaseSettings):
     # Phase D: control buttons over WebSocket (D-49, §S10)
     enable_ws_control_buttons: bool = True  # D-49: P12b flag-flip — production soak passed, browser buttons via /ws/control
     ws_control_start_timeout: float = 10.0  # §S10.1 per-command start timeout
-    ws_control_stop_timeout: float = 2.0  # §S10.1 per-command stop/pause/resume/reset timeout
+    # 7.0 s = the demo backend's whole training-thread join (BackendConstants.DEMO_THREAD_JOIN_TIMEOUT, 5.0 s) plus the
+    # 2.0 s this budget used to be. A demo stop or reset can wait out that join, and so can a command queued behind one;
+    # at 2.0 s they were answered "timed out" and then ran anyway. Three clocks wait for these commands and must not
+    # give up before this budget does: the browser's own timer (websocket_client.js send()), DASHBOARD_POST_TIMEOUT and
+    # the button sweep's DASHBOARD_TIMEOUT_THRESHOLD (canopy_constants.py). That holds for a command the server starts
+    # on receipt: /ws/control handles one command at a time per connection, and a command sent while another still runs
+    # starts its budget only when the handler reaches it, so the browser's timer can still fire first.
+    ws_control_stop_timeout: float = 7.0  # §S10.1 per-command stop/pause/resume/reset timeout
     ws_control_set_params_timeout: float = 1.0  # §S10.1 per-command set_params timeout (mirrors ws_set_params_timeout)
+    # A start/stop/pause/resume/reset still running this long gets one command_progress frame ("still running, waiting
+    # for <command>") before its command_response; capped at half the command's budget, so it always comes first. A
+    # command that has not started by then gets it when it starts, and never if its answer comes first.
+    ws_control_progress_after: float = 2.0
 
     # N2 (training-runtime defects plan §4 I-1 / §5 T2/T5): canopy→cascor stream liveness.
     # The 2026-07-10 incident: cascor closed canopy's control WS 40 s after connect and the

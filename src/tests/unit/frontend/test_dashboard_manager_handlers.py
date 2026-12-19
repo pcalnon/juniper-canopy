@@ -820,8 +820,8 @@ class TestButtonTimeoutHandlers:
         assert result == dash.no_update
 
     def test_handle_button_timeout_reset_after_timeout(self, dashboard_manager):
-        """Test timeout handler resets button after 2s."""
-        old_time = time.time() - 3.0  # 3 seconds ago
+        """Test timeout handler resets button after DASHBOARD_TIMEOUT_THRESHOLD."""
+        old_time = time.time() - (DashboardConstants.DASHBOARD_TIMEOUT_THRESHOLD + 1.0)  # past the threshold
         button_states = {
             "start": {"disabled": True, "loading": True, "timestamp": old_time},
         }

@@ -68,7 +68,7 @@ class TestSweepHonoursTheAck:
         return {"disabled": True, "loading": True, "timestamp": ts}
 
     def test_fresh_success_ack_releases_the_button_before_the_timeout(self, dashboard_manager):
-        clicked = time.time() - 0.2  # well inside DASHBOARD_TIMEOUT_THRESHOLD (2 s)
+        clicked = time.time() - 0.2  # well inside DASHBOARD_TIMEOUT_THRESHOLD (8 s)
         states = {"start": self._loading(clicked), "pause": {"disabled": False, "loading": False, "timestamp": 0}}
         ack = {"last": "start-button", "ts": clicked + 0.05, "success": True, "command": "start", "transport": "ws"}
         result = dashboard_manager._handle_button_timeout_and_acks_handler(action=ack, n_intervals=1, button_states=states)
@@ -99,6 +99,8 @@ class TestSweepHonoursTheAck:
         assert dashboard_manager._handle_button_timeout_and_acks_handler(action=action, n_intervals=1, button_states=states) is dash.no_update
 
     def test_timeout_backstop_still_releases(self, dashboard_manager):
-        states = {"start": self._loading(time.time() - 3.0)}
+        from canopy_constants import DashboardConstants
+
+        states = {"start": self._loading(time.time() - (DashboardConstants.DASHBOARD_TIMEOUT_THRESHOLD + 1.0))}
         result = dashboard_manager._handle_button_timeout_and_acks_handler(action=None, n_intervals=1, button_states=states)
         assert result["start"]["loading"] is False

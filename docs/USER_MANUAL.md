@@ -1,8 +1,8 @@
 # Juniper Canopy User Manual
 
-**Version:** 0.27.0
+**Version:** 0.27.1
 **Status:** ✅ Production Ready
-**Last Updated:** November 7, 2026
+**Last Updated:** December 19, 2026
 **Project:** Juniper - Cascade Correlation Neural Network Monitoring
 
 ---
@@ -222,13 +222,22 @@ The **Training Controls Panel** (left sidebar) provides real-time control over t
 - **Production Mode:** Sends stop command to CasCor backend
 - **Warning:** State is preserved but training cannot be resumed (use Start to restart)
 
+### When a command takes a while
+
+In demo mode a Stop or Reset ends the candidate being trained at its next training step, so it normally answers at
+once. If a command is still running after two seconds, an information alert reads **Still running, waiting for reset.** (or
+start, stop, pause, resume) and the button stays in its loading state. When the command finishes, the alert goes away,
+or, if the command failed, the usual "Reset failed." alert replaces it with the reason. A command still running after
+its budget (7 seconds; 10 for Start) is not reported as failed: the alert stays until the command's real outcome arrives. A command that
+could not even start within its budget is reported as failed, "Command not started within 7.0s; it was not run".
+
 ### A wider dataset needs Start fresh
 
 **Start** continues the network that is already loaded. It cannot grow that network to more features or outputs. Staging a wider dataset — the tests use `equities` (15 features) and `mnist` (784) — and pressing Start is refused before anything is loaded.
 
 When cascor opens that refusal with `[start_fresh_required]`:
 
-1. The alert names the two controls. It stays until you dismiss it or a later command succeeds. The charts are still the previous run.
+1. The alert names the two controls. It stays until you dismiss it or a later command succeeds or is reported still running. The charts are still the previous run.
 2. The pending-dataset banner, "Dataset change pending — restart training to apply.", stays up, because the dataset is still staged.
 3. Click **Stop & Restart with new dataset**.
 4. Turn **Start fresh** on. It defaults to off. Off would continue the narrow network.
