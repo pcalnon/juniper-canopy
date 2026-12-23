@@ -172,6 +172,7 @@ class TestButtonResponsiveness:
 
     def test_button_re_enable_after_timeout(self):
         """Test that button re-enables after timeout."""
+        from canopy_constants import DashboardConstants
         from frontend.dashboard_manager import DashboardManager
 
         config = {
@@ -183,9 +184,9 @@ class TestButtonResponsiveness:
 
         dashboard = DashboardManager(config)
 
-        # Simulate button was pressed 2.5 seconds ago (exceeds 2s timeout)
+        # Simulate a button pressed longer ago than the sweep's threshold
         button_states_with_old_timestamp = {
-            "start": {"disabled": True, "loading": True, "timestamp": time.time() - 2.5},
+            "start": {"disabled": True, "loading": True, "timestamp": time.time() - (DashboardConstants.DASHBOARD_TIMEOUT_THRESHOLD + 0.5)},
             "pause": {"disabled": False, "loading": False, "timestamp": 0},
             "stop": {"disabled": False, "loading": False, "timestamp": 0},
             "resume": {"disabled": False, "loading": False, "timestamp": 0},

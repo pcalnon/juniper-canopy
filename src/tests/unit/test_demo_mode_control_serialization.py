@@ -41,6 +41,7 @@ import pytest
 
 from canopy_constants import BackendConstants, TrainingConstants
 from demo_mode import DemoMode
+from settings import Settings
 
 pytestmark = pytest.mark.unit
 
@@ -48,8 +49,8 @@ pytestmark = pytest.mark.unit
 _WAIT = 20.0
 
 # How long the overlap test keeps the old thread held once the START has queued behind the reset: longer than
-# /ws/control's 2.0 s command budget, the bound a lock that gave up waiting would most likely be given.
-_HOLD = 2.5
+# /ws/control's command budget for reset (7.0 s), the bound a lock that gave up waiting would most likely be given.
+_HOLD = Settings.model_fields["ws_control_stop_timeout"].default + 0.5
 
 
 def _wait_until(predicate: Callable[[], bool], timeout: float = _WAIT) -> bool:

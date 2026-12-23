@@ -45,12 +45,13 @@ import secrets
 import socket
 
 # import sys
+import threading
 import time
 import uuid
 from collections import deque
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
 import uvicorn
@@ -69,7 +70,7 @@ from backend.admission import CallerGoneAway, offload  # trunk-ignore(ruff/E402)
 from backend.status_cache import StatusCache  # trunk-ignore(ruff/E402)
 from backend.training_monitor import TrainingState  # trunk-ignore(ruff/E402)
 from canopy_constants import APP_VERSION, BackendConstants, TrainingConstants  # trunk-ignore(ruff/E402)
-from communication.websocket_manager import create_command_response_message, websocket_manager
+from communication.websocket_manager import create_command_progress_message, create_command_response_message, websocket_manager
 from frontend.dashboard_manager import DashboardManager
 from health import DependencyStatus, ErrorResponse, ReadinessResponse, probe_dependency
 
@@ -137,6 +138,38 @@ _PHASE_D_CONTROL_TIMEOUTS: dict[str, float] = {
     "reset": settings.ws_control_stop_timeout,
     "set_params": settings.ws_control_set_params_timeout,
 }
+
+# A command still running this long after it was received gets ONE command_progress frame ("still running, waiting
+# for <command>") before its command_response: ``settings.ws_control_progress_after`` (2.0 s, where the old 2.0 s
+# budget used to answer "timed out"), or half the command's budget if that is sooner, so the frame always comes
+# before the answer. A command that has not started by then (still waiting for an offload-gate slot or an executor
+# thread) is not running: its frame waits until its worker starts it, and it gets none if its answer comes first.
+# set_params gets none. A plain dict, like the budgets, so tests can patch one entry.
+_PHASE_D_PROGRESS_AFTER: dict[str, float] = {cmd: min(settings.ws_control_progress_after, _PHASE_D_CONTROL_TIMEOUTS[cmd] / 2) for cmd in ("start", "stop", "pause", "resume", "reset")}
+
+
+class _CommandClaim:
+    """Decides, once, whether a ``/ws/control`` command runs: its worker thread, or the handler that gave up on it.
+
+    When a command's budget runs out, ``asyncio.wait_for`` cancels it. A command already running in its worker
+    thread cannot be stopped (``to_thread`` cannot be canceled) and runs to the end; one still waiting for an
+    offload-gate slot or an executor thread is dropped and never runs. The first is "still running" and its outcome
+    will follow; the second must be answered "not started", and no outcome will ever follow. The handler cannot tell
+    the two apart from the cancellation, so both sides claim the command: the worker just before running it, the
+    handler once the budget has run out. Whoever claims first decides, and a worker that finds the handler's claim
+    does not run the command, so a "not started" answer is always true.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._owner: Optional[str] = None
+
+    def claim(self, owner: str) -> bool:
+        """Claim the command for ``owner``; True when ``owner`` holds it, whether it claimed now or before."""
+        with self._lock:
+            if self._owner is None:
+                self._owner = owner
+            return self._owner == owner
 
 
 async def _websocket_keepalive_loop(interval: float, channel: str = "training") -> None:
@@ -1101,6 +1134,61 @@ async def websocket_control_endpoint(websocket: WebSocket):
             return backend.apply_params(**params)
         raise ValueError(f"Unhandled command: {cmd}")
 
+    # A command that outlives its budget is answered "timed out" (code "timeout") and goes on running in its worker
+    # thread. Its outcome is handed back to the event loop and sent later as a command_progress frame, so the client
+    # can replace "still running" with how the command really ended. Pending late sends end with the connection.
+    control_loop = asyncio.get_running_loop()
+    late_outcome_sends: set[asyncio.Task] = set()
+
+    def _settle(outcome: asyncio.Future, value: Any, error: Optional[BaseException]) -> None:
+        if not outcome.done():
+            outcome.set_result((value, error))
+
+    def _hand_over(outcome: asyncio.Future, value: Any, error: Optional[BaseException]) -> None:
+        """From the worker thread: give the command's outcome to the event loop."""
+        try:
+            control_loop.call_soon_threadsafe(_settle, outcome, value, error)
+        except RuntimeError:  # the loop has closed (server shutdown), so nobody is waiting for the outcome
+            pass
+
+    def _run_claimed_command(claim: _CommandClaim, started: asyncio.Future, outcome: asyncio.Future, execute: Callable[..., Any], *args: Any):  # noqa: ANN202
+        """Worker-thread body: claim the command, tell the event loop it started, run ``execute(*args)``, and hand its
+        outcome to the event loop.
+
+        Returns or raises exactly as ``execute`` does, so a command answered within its budget is answered as before.
+        A command the handler has already answered "not started" is not run.
+        """
+        if not claim.claim("worker"):
+            return None
+        _hand_over(started, None, None)
+        try:
+            value = execute(*args)
+        except Exception as exc:
+            _hand_over(outcome, None, exc)
+            raise
+        _hand_over(outcome, value, None)
+        return value
+
+    async def _send_late_outcome(cmd: str, cmd_id: Any, outcome: asyncio.Future, received_at: float) -> None:
+        """Wait for a command that outlived its budget to finish, then send its outcome as a command_progress frame."""
+        value, error = await outcome
+        elapsed = round(time.monotonic() - received_at, 3)
+        if error is not None:
+            system_logger.error("Command execution error: %s", error)
+            frame = create_command_progress_message(cmd, "failed", command_id=cmd_id, elapsed_seconds=elapsed, error="Command execution failed")
+        else:
+            failure = _control_result_failure(value)
+            frame = create_command_progress_message(
+                cmd,
+                "failed" if failure else "completed",
+                command_id=cmd_id,
+                elapsed_seconds=elapsed,
+                data=value if isinstance(value, dict) else None,
+                error=failure,
+            )
+        system_logger.info("Command '%s' (id=%s) finished %.3fs after it was received, past its budget: %s", cmd, cmd_id, elapsed, frame["data"]["status"])
+        await websocket_manager.send_personal_message(frame, websocket)
+
     try:
         while True:
             data = await websocket.receive_text()
@@ -1156,16 +1244,44 @@ async def websocket_control_endpoint(websocket: WebSocket):
             system_logger.info("Control command received: %s (backend=%s, id=%s)", command, backend.backend_type, command_id)
 
             timeout = _command_timeout(command)
+            received_at = time.monotonic()
+            claim = _CommandClaim()
+            started: asyncio.Future = control_loop.create_future()
+            outcome: asyncio.Future = control_loop.create_future()
             try:
-                result = await asyncio.wait_for(
+                # The blocking dispatch, _execute_command, is handed to the offloader with the claim, so it runs in the
+                # worker thread, as before (and the X7 off-loop gate sees it offloaded).
+                task = asyncio.ensure_future(
                     offload(
+                        _run_claimed_command,
+                        claim,
+                        started,
+                        outcome,
                         _execute_command,
                         command,
                         message.get("params"),
                         message.get("reset", True),
-                    ),
-                    timeout=timeout,
+                    )
                 )
+                try:
+                    progress_after = _PHASE_D_PROGRESS_AFTER.get(command)
+                    if progress_after is not None and progress_after < timeout:
+                        done, _ = await asyncio.wait({task}, timeout=progress_after)
+                        if not done:
+                            # Not answered at the threshold. It is "running" only once its worker has started it: one
+                            # still waiting for a gate slot or an executor thread may yet be answered "not started".
+                            # So wait for the start (or the answer, or the end of the budget), say so once if it has
+                            # started and still runs, then wait out the rest of the budget.
+                            await asyncio.wait({task, started}, timeout=max(0.0, timeout - (time.monotonic() - received_at)), return_when=asyncio.FIRST_COMPLETED)
+                            if started.done() and not task.done():
+                                await websocket_manager.send_personal_message(
+                                    create_command_progress_message(command, "running", command_id=command_id, elapsed_seconds=round(time.monotonic() - received_at, 3)),
+                                    websocket,
+                                )
+                    result = await asyncio.wait_for(task, timeout=max(0.0, timeout - (time.monotonic() - received_at)))
+                except asyncio.CancelledError:
+                    task.cancel()
+                    raise
                 failure = _control_result_failure(result)
                 if failure is not None:
                     system_logger.warning("Command '%s' failed: %s", command, failure)
@@ -1191,16 +1307,36 @@ async def websocket_control_endpoint(websocket: WebSocket):
                         websocket,
                     )
             except asyncio.TimeoutError:
-                system_logger.error("Command '%s' timed out after %ss", command, timeout)
-                await websocket_manager.send_personal_message(
-                    create_command_response_message(
-                        command,
-                        "error",
-                        command_id=command_id,
-                        error=f"Command timed out after {timeout}s",
-                    ),
-                    websocket,
-                )
+                if claim.claim("handler"):
+                    # It never started: it waited the whole budget for an offload-gate slot or an executor thread, the
+                    # cancellation dropped it, and the claim keeps it from starting now. No outcome will follow.
+                    system_logger.error("Command '%s' was not started within %ss; it will not run", command, timeout)
+                    await websocket_manager.send_personal_message(
+                        create_command_response_message(
+                            command,
+                            "error",
+                            command_id=command_id,
+                            error=f"Command not started within {timeout}s; it was not run",
+                            code="not_started",
+                        ),
+                        websocket,
+                    )
+                else:
+                    # It is running in its worker thread and will finish: answer the budget, then send the outcome.
+                    system_logger.error("Command '%s' timed out after %ss; it is still running, and its outcome will follow", command, timeout)
+                    await websocket_manager.send_personal_message(
+                        create_command_response_message(
+                            command,
+                            "error",
+                            command_id=command_id,
+                            error=f"Command timed out after {timeout}s",
+                            code="timeout",
+                        ),
+                        websocket,
+                    )
+                    late = asyncio.ensure_future(_send_late_outcome(command, command_id, outcome, received_at))
+                    late_outcome_sends.add(late)
+                    late.add_done_callback(late_outcome_sends.discard)
             except Exception as e:
                 system_logger.error("Command execution error: %s", e)
                 await websocket_manager.send_personal_message(
@@ -1216,6 +1352,8 @@ async def websocket_control_endpoint(websocket: WebSocket):
     except WebSocketDisconnect:
         system_logger.info("Control client disconnected: %s", client_id)
     finally:
+        for late in list(late_outcome_sends):  # a closed connection gets no late outcome
+            late.cancel()
         websocket_manager.disconnect(websocket)
 
 

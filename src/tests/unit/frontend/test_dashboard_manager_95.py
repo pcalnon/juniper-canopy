@@ -473,9 +473,11 @@ class TestButtonTimeoutHandler:
 
     def test_button_timeout_multiple_buttons_mixed(self, dashboard_manager):
         """Test button timeout with multiple buttons in mixed states."""
+        from canopy_constants import DashboardConstants
+
         current_time = time.time()
         button_states = {
-            "start": {"disabled": True, "loading": True, "timestamp": current_time - 3.0},
+            "start": {"disabled": True, "loading": True, "timestamp": current_time - (DashboardConstants.DASHBOARD_TIMEOUT_THRESHOLD + 1.0)},
             "pause": {"disabled": True, "loading": True, "timestamp": current_time - 0.5},
             "stop": {"disabled": False, "loading": False, "timestamp": 0},
         }
@@ -486,10 +488,12 @@ class TestButtonTimeoutHandler:
 
     def test_button_timeout_all_expired(self, dashboard_manager):
         """Test button timeout when all buttons expired."""
+        from canopy_constants import DashboardConstants
+
         current_time = time.time()
         button_states = {
-            "start": {"disabled": True, "loading": True, "timestamp": current_time - 5.0},
-            "pause": {"disabled": True, "loading": True, "timestamp": current_time - 4.0},
+            "start": {"disabled": True, "loading": True, "timestamp": current_time - (DashboardConstants.DASHBOARD_TIMEOUT_THRESHOLD + 3.0)},
+            "pause": {"disabled": True, "loading": True, "timestamp": current_time - (DashboardConstants.DASHBOARD_TIMEOUT_THRESHOLD + 2.0)},
         }
         result = dashboard_manager._handle_button_timeout_and_acks_handler(button_states=button_states)
         assert result["start"]["loading"] is False
@@ -815,11 +819,14 @@ class TestAdditionalHandlerCases:
         """Test button timeout handler with various elapsed times."""
         import time
 
+        from canopy_constants import DashboardConstants
+
+        threshold = DashboardConstants.DASHBOARD_TIMEOUT_THRESHOLD
         current_time = time.time()
         test_cases = [
             {"start": {"disabled": True, "loading": True, "timestamp": current_time - 1.0}},  # 1s - not expired
-            {"start": {"disabled": True, "loading": True, "timestamp": current_time - 2.5}},  # 2.5s - expired
-            {"start": {"disabled": True, "loading": True, "timestamp": current_time - 10.0}},  # 10s - expired
+            {"start": {"disabled": True, "loading": True, "timestamp": current_time - (threshold + 0.5)}},  # just past the threshold - expired
+            {"start": {"disabled": True, "loading": True, "timestamp": current_time - (threshold + 8.0)}},  # long past it - expired
         ]
 
         for button_states in test_cases:

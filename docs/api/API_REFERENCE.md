@@ -1,7 +1,7 @@
 # Juniper Canopy API Reference
 
-**Version:** 1.5.0
-**Last Updated:** November 7, 2026
+**Version:** 1.5.1
+**Last Updated:** December 19, 2026
 **Base URL:** `http://127.0.0.1:8050`
 
 ---
@@ -1570,6 +1570,17 @@ ws://127.0.0.1:8050/ws/control
 
 ```json
 {
+  "type": "command_response",
+  "timestamp": 1765680000.456,
+  "data": {
+    "command": "start",
+    "status": "success",
+    "command_id": "c-1",
+    "result": {
+      "is_running": true,
+      "current_epoch": 0
+    }
+  },
   "ok": true,
   "command": "start",
   "state": {
@@ -1579,16 +1590,60 @@ ws://127.0.0.1:8050/ws/control
 }
 ```
 
+The top-level `ok`, `command`, `state` and `error` repeat the `data` block for older clients.
+
 **Command Error Response:**
 
 ```json
 {
+  "type": "command_response",
+  "timestamp": 1765680000.789,
+  "data": {
+    "command": "invalid_cmd",
+    "status": "error",
+    "command_id": "c-2",
+    "error": "Unknown command: invalid_cmd",
+    "code": "unknown_command"
+  },
   "ok": false,
+  "command": "invalid_cmd",
   "error": "Unknown command: invalid_cmd"
 }
 ```
 
 **Supported Commands:** `start`, `stop`, `pause`, `resume`, `reset`, `set_params`
+
+**Budgets:** `start` 10 s, `stop` / `pause` / `resume` / `reset` 7 s (`JUNIPER_CANOPY_WS_CONTROL_STOP_TIMEOUT`; the
+demo's 5.0 s training-thread join plus 2.0 s), `set_params` 1 s. Every command gets exactly one `command_response`,
+keyed by the `command_id` the client sent. The dashboard's own clocks do not follow that variable (its browser timer
+gives these commands 8 s and its button sweep 8 s), so a budget raised above 7 s lets the browser give up first and
+re-send the command over REST.
+
+**Command Progress (Server -> Client):** a `start`, `stop`, `pause`, `resume` or `reset` still running at its progress
+threshold (`JUNIPER_CANOPY_WS_CONTROL_PROGRESS_AFTER`, 2.0 s, at most half the command's budget) gets one
+`command_progress` frame before its `command_response`. A command still waiting for a free worker at the threshold is
+not running yet: it gets the frame when it starts, and none if its answer comes first:
+
+```json
+{
+  "type": "command_progress",
+  "timestamp": 1765680000.123,
+  "data": {
+    "command": "reset",
+    "command_id": "c-1",
+    "status": "running",
+    "message": "still running, waiting for reset",
+    "elapsed_seconds": 2.001
+  }
+}
+```
+
+**Past its budget:** a command still running when its budget runs out is answered `status` `error`, `code` `timeout`,
+`error` `"Command timed out after 7.0s"`. It goes on running, and its outcome follows as a second `command_progress`
+frame: `status` `completed` with its `result`, or `failed` with its `error`. A command whose budget ran out before it
+started (it waited for a free worker the whole time) is never run: it is answered `code` `not_started`, `error`
+`"Command not started within 7.0s; it was not run"`, and nothing follows. A client that does not know
+`command_progress` can ignore it. When the connection closes, the outcomes still owed on it are not sent.
 
 ## Data Models
 

@@ -735,8 +735,10 @@ class TestTrainingButtonHandlers:
         """Test button timeout handler resets button after timeout."""
         import time
 
+        from canopy_constants import DashboardConstants
+
         button_states = {
-            "start": {"disabled": True, "loading": True, "timestamp": time.time() - 3.0},
+            "start": {"disabled": True, "loading": True, "timestamp": time.time() - (DashboardConstants.DASHBOARD_TIMEOUT_THRESHOLD + 1.0)},
         }
         result = dashboard_manager._handle_button_timeout_and_acks_handler(button_states=button_states)
         assert result["start"]["disabled"] is False

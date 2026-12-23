@@ -313,6 +313,7 @@ _WS_MESSAGE_TYPE_ALLOWLIST: frozenset[str] = frozenset(
         "event",
         "control_ack",
         "command_response",
+        "command_progress",
         "ping",
         "pong",
         "connection_established",

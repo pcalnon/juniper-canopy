@@ -2,9 +2,9 @@
 
 ## Complete User Guide for the Juniper Canopy Demo Mode
 
-**Version:** 0.25.0
+**Version:** 0.25.1
 **Status:** Active
-**Last Updated:** March 3, 2026
+**Last Updated:** December 14, 2026
 **Project:** Juniper - Cascade Correlation Neural Network Monitoring
 
 ---
@@ -278,6 +278,8 @@ Epoch: [Current Epoch] / 300 (max)
 - Removes all cascade units
 - Resets loss/accuracy to initial values
 - Training automatically resumes
+- During cascade growth, the candidate being trained stops at its next optimizer step: the reset does not wait for it
+  to finish
 
 **WebSocket Command:**
 
@@ -298,6 +300,8 @@ Epoch: [Current Epoch] / 300 (max)
 **Effect:**
 
 - Gracefully stops demo mode thread
+- During cascade growth, the candidate being trained stops at its next optimizer step: the stop does not wait for it
+  to finish
 - Closes WebSocket connections
 - Saves final state (if configured)
 - Shuts down FastAPI server
@@ -786,6 +790,6 @@ if epoch % 30 == 0:
 
 ---
 
-**Last Updated:** March 3, 2026
-**Version:** 0.25.0
+**Last Updated:** December 14, 2026
+**Version:** 0.25.1
 **Maintainer:** Paul Calnon
