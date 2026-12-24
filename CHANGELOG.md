@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-24
+
 ### Added
 
 - **CI runs the unit tests on Python 3.15 as well, as an informational leg that blocks nothing.** Phase 1 of the
@@ -540,7 +542,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     installed pair can make the SDK refuse them. Measured before the floors moved: the new test fails on observability
     0.4.2 with sentry-sdk 3.0.1 (`send_default_pii`) and on 0.4.3 with 2.34.1 (`enable_logs`), and passes on 0.4.3
     with 3.0.1, with 2.77.0 and with 2.62.0.
-
 
 ## [0.10.0] - 2026-11-15
 
