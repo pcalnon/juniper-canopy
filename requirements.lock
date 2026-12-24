@@ -79,7 +79,7 @@ juniper-model-core==0.3.2
     # via juniper-service-core
 juniper-observability==0.4.4
     # via juniper-canopy (pyproject.toml)
-juniper-service-core==0.7.2
+juniper-service-core==0.8.0
     # via juniper-canopy (pyproject.toml)
 lazy-importer==0.1.0
     # via importlib-metadata
@@ -107,7 +107,7 @@ opentelemetry-api==1.46.2
     # via fastapi
 packaging==26.4
     # via plotly
-plotly==7.2.0
+plotly==7.3.0
     # via
     #   juniper-canopy (pyproject.toml)
     #   dash
