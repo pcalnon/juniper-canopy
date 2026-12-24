@@ -57,8 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answer is due reads "Still running, waiting for <command>." and then shows how it really ended, instead of "<X>
   failed."** (the Overtoad's ruling S24-Q3 of 2026-12-13, "Hybrid, stop always (Recommended)", which settles R54-Q3,
   the item ruling 54 left open. R54-Q3's record is section 8 of juniper-ml's
-  `notes/JUNIPER_2026-11-06_JUNIPER-ECOSYSTEM_CURSOR-FLOOD-4-DISPOSITION.md`, which does not record S24-Q3 yet; the
-  ruling is quoted in juniper-ml's
+  `notes/JUNIPER_2026-11-06_JUNIPER-ECOSYSTEM_CURSOR-FLOOD-4-DISPOSITION.md`, which records S24-Q3 as well; the
+  ruling is also quoted in juniper-ml's
   `prompts/thread-handoff_automated-prompts/HANDOFF_2026-12-13_flood4-session24-all-27-cursor-prs-landed-rulings-s24-followups-next.md`.)
   `/ws/control` gave stop, pause, resume and reset 2.0 s, while a demo stop or reset can wait out the training-thread
   join (`BackendConstants.DEMO_THREAD_JOIN_TIMEOUT`, 5.0 s). Such a command was answered "Command timed out after
@@ -481,19 +481,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the other 4 no longer find the text they edit (the TestPyPI job's `setup-python`, the one-line `pip install`, the
     `cd` just before the import, and the old tag parsing), and this change's own mutations cover each of the 4.
 
-- **The three Sentry init tests check the options the installed juniper-observability passes, so they keep passing
-  once PyPI serves juniper-observability 0.4.3.** 0.4.3 (juniper-ml#2647; Release `juniper-observability-v0.4.3`,
-  cut 2026-11-26 02:04Z, at its `pypi` gate) passes sentry-sdk 3.x's options on a 3.x SDK, and sentry-sdk 3.0.0 removed
+- **The three Sentry init tests check the options the installed juniper-observability passes, so they pass on
+  juniper-observability 0.4.3 as well as on 0.4.2.** 0.4.3 (juniper-ml#2647; on PyPI since 2026-11-27, after this
+  change) passes sentry-sdk 3.x's options on a 3.x SDK, and sentry-sdk 3.0.0 removed
   `send_default_pii` and `enable_logs`. `ci.yml` installs `.[test,juniper-cascor,observability]`, which resolves the
   newest juniper-observability below 0.5.0 and the newest sentry-sdk (3.0.1 since 2026-11-25), so three tests that
-  read those two options from the mocked `sentry_sdk.init` would fail with a `KeyError` on every unit leg once 0.4.3
-  is published: `TestConfigureSentry::test_initializes_when_dsn_provided` in `src/tests/unit/test_observability.py`,
+  read those two options from the mocked `sentry_sdk.init` would have failed with a `KeyError` on every unit leg once
+  0.4.3 was published: `TestConfigureSentry::test_initializes_when_dsn_provided` in `src/tests/unit/test_observability.py`,
   and `TestConfigureSentryCoverage::test_send_default_pii_is_false` and `::test_enable_logs_is_true` in
   `src/tests/unit/test_observability_coverage.py`.
   - The new `src/tests/helpers/sentry_init_options.py` says which set the installed pair passes: 3.x's when
     `juniper_observability.__version__` is 0.4.3 or later (its pre-releases included) and `sentry_sdk.VERSION`'s
     major is 3, and 2.x's on a 2.x SDK. 0.4.2 and earlier pass 2.x's on every SDK; on any other major 0.4.3
-    initialises nothing and these tests fail, and canopy's sentry-sdk range is to be capped below 4. It reads the
+    initialises nothing and these tests fail, and the next entry caps canopy's sentry-sdk range below 4. It reads the
     version from the code, not from the installed metadata, which an editable install can leave naming an older
     release, and it imports `sentry_sdk` only when asked, since sentry-sdk is canopy's optional `observability`
     extra.
@@ -504,9 +504,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     before, and that no `data_collection` is passed.
   - Measured on `main` at `374c0fb9` with TestPyPI's 0.4.3 wheel (sha256 `4817790d…`), in venvs layered on
     `JuniperCanopy1`. Before the change, the two files and `src/tests/unit/test_r2_1_5_wire_compat.py` (69 tests)
-    passed under observability 0.4.2 with sentry-sdk 3.0.1, today's CI, and under 0.4.3 with 2.77.0, and failed these
-    three under 0.4.3 with 3.0.1. Today's CI is green there only because these tests mock `sentry_sdk.init`: the real
-    init raises `TypeError` on 0.4.2 with any 3.x, and the lock pins that pair (the floor change below fixes it). CI's
+    passed under observability 0.4.2 with sentry-sdk 3.0.1, CI's pair that day, and under 0.4.3 with 2.77.0, and failed
+    these three under 0.4.3 with 3.0.1. CI was green there only because these tests mock `sentry_sdk.init`: the real
+    init raises `TypeError` on 0.4.2 with any 3.x, and the lock pinned that pair (the next entry fixes it). CI's
     unit selector (`-m "not requires_cascor and not requires_server and not slow"` over `src/tests/unit/`,
     `regression/`, `contract/` and `performance/`) failed only these three under 0.4.3 with 3.0.1 (8544 passed, 17
     skipped).
@@ -514,7 +514,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     0.4.2 with 3.0.1 (8547 passed, 17 skipped, each). Inverting the helper's answer fails the three under every pair;
     dropping its version check fails them under 0.4.2 with 3.0.1 only, and dropping its SDK check under 0.4.3 with
     2.77.0 only. Without sentry-sdk installed, the two files give `main`'s result (8 failed, 50 passed).
-  - The floors themselves follow in their own pull request once 0.4.3 is on PyPI: `juniper-observability>=0.4.3`, and
+  - The floors followed in their own pull request (#848, the next entry): `juniper-observability>=0.4.3`, and
     sentry-sdk `>=2.35.0,<4` (below 2.35.0, 0.4.3's init raises `TypeError: Unknown option 'enable_logs'`), with a test
     that runs the real `init` in a subprocess. That is item R15 of juniper-ml's
     `notes/JUNIPER_2026-11-23_JUNIPER-ECOSYSTEM_R-OBS-SC-2-FOLLOW-UPS-REMAINING-TASKS.md`.
@@ -542,6 +542,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     installed pair can make the SDK refuse them. Measured before the floors moved: the new test fails on observability
     0.4.2 with sentry-sdk 3.0.1 (`send_default_pii`) and on 0.4.3 with 2.34.1 (`enable_logs`), and passes on 0.4.3
     with 3.0.1, with 2.77.0 and with 2.62.0.
+
+### Changed
+
+- **canopy installs beside juniper-cascor 0.15.0: the `juniper-service-core` range is `>=0.7.2,<0.9.0`** (was
+  `>=0.7.2,<0.8.0`; juniper-canopy#875). juniper-cascor 0.15.0 requires `juniper-service-core>=0.8.0,<0.9.0`, so pip
+  refused canopy 0.10.0 and cascor 0.15.0 in one environment, and an unpinned install of both chose cascor 0.14.0.
+  - canopy imports only service-core's two boot checks, `enforce_dependency_floors` and `enforce_auth_posture`.
+    With service-core 0.8.0 installed, CI's unit selection gives 8597 passed and 16 skipped, and its integration
+    selection 569 passed and 41 skipped (Python 3.13).
+  - The floor and `requirements.lock` stay at 0.7.2, so the image does not change service-core.
+- **The dependency lock moved** (`requirements.lock`, which the image installs): 23 of its 61 pins, through the
+  regenerations of #825, #833, #843, #848, #853, #858 and #859. The notable runtime pins: `sentry-sdk` 2.74.0 -> 3.1.0
+  and `juniper-observability` 0.4.2 -> 0.4.4 (the Sentry entry under Fixed has what 3.x broke and the repair),
+  `fastapi` 0.162.5 -> 0.168.1, `uvicorn` 0.54.0 -> 0.57.0, `httpx` 0.28.1 -> 0.29.0, `dash` 4.5.0 -> 4.5.2, `plotly`
+  7.1.0 -> 7.2.0, `pydantic` 2.14.3 -> 2.14.4, `numpy` 2.5.4 -> 2.5.5 and `certifi` 2026.10.23 -> 2026.11.20, plus
+  thirteen smaller moves. Apart from the service-core ceiling (above) and the juniper-observability and sentry-sdk
+  ranges (Fixed), the wheel's declared requirements are unchanged.
 
 ## [0.10.0] - 2026-11-15
 
