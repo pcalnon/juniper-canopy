@@ -26,7 +26,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "juniper-canopy"
-version = "0.10.0"
+version = "0.11.0"
 description = "Real-time monitoring dashboard for Cascade Correlation Neural Network"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -136,7 +136,11 @@ dependencies = [
     # to canopy's auth path. The floor check reads the INSTALLED metadata, so
     # an existing editable install keeps booting until it is reinstalled, and
     # the reinstall upgrades the wheel.
-    "juniper-service-core>=0.7.2,<0.8.0",
+    # Ceiling <0.9.0 (0.11.0, 2026-12-24; juniper-canopy#875): juniper-cascor
+    # 0.15.0 requires >=0.8.0,<0.9.0, so under <0.8.0 no environment could hold
+    # both. canopy imports only the two boot checks above, which 0.8.0 keeps.
+    # The floor and the lock stay at 0.7.2.
+    "juniper-service-core>=0.7.2,<0.9.0",
     # METRICS-MON R2.2.5 / seed-05: WS frame schema validation. Pinned
     # at the first stable release; pulled in transitively by
     # juniper-cascor-client too, but pinned explicitly here so the
