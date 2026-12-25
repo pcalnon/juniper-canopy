@@ -62,6 +62,10 @@ log_verbose "Current Directory: $(pwd)"
 #####################################################################################################################################################################################################
 # Run Tests with designated reports
 #####################################################################################################################################################################################################
+# conf/common.conf exports GIT_DIR (this checkout's .git), and git obeys it over `git -C`, so tests that build
+# scratch repos under tmp_path would run git against this repository instead: config, index and commits.
+unset GIT_DIR
+
 export CASSANDRA_INTEGRATION_TEST=1
 export JUNIPER_DATA_E2E_TEST=1
 export REDIS_INTEGRATION_TEST=1
