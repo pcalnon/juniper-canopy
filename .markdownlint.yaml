@@ -97,7 +97,7 @@ MD029: false
 
 # MD013/line-length: increase allowed line length
 MD013:
-  line_length: 512
+  line_length: 1024
 
 # MD046/code-block-style: use a consistent code block style
 MD046:
