@@ -38,7 +38,7 @@ EnvironmentFile=-%h/Development/python/Juniper/juniper-canopy/.env
 #   Environment=JUNIPER_CANOPY_SERVER__HOST=0.0.0.0
 #   Environment=JUNIPER_CANOPY_LOOPBACK_PUBLISH_ATTESTED=true   # only if reachable solely via a loopback-only host publish
 #   Environment=JUNIPER_CANOPY_AUTH_PROXY_ATTESTED=true         # only if a fronting authenticating proxy terminates access
-ExecStart=/opt/miniforge3/envs/JuniperCanopy/bin/python main.py
+ExecStart=/opt/miniforge3/envs/JuniperCanopy1/bin/python main.py
 Restart=on-failure
 RestartSec=5
 
