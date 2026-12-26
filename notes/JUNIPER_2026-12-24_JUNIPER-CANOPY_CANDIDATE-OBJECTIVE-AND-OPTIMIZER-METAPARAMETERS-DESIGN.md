@@ -4,9 +4,9 @@
 **Sub-Project**: juniper-canopy
 **Author**: Paul Calnon
 **License**: MIT License
-**Version**: 0.1.0
+**Version**: 0.2.0
 **Date**: 2026-12-24
-**Status**: Design, first issue. No code is changed. It depends on juniper-cascor exposing the two selectors (the cascor design, phase 2). The choices in §6 are recommendations and are the Overtoad's to rule.
+**Status**: Design. The two selectors depend on juniper-cascor exposing them (the cascor design, phase 2), and the choices in §6 are recommendations and are the Overtoad's to rule. A third selector, `candidate_weight_selection`, was directed on 2026-12-26 and is built (§10); its decision C5 is provisional.
 **Related**: `juniper-cascor/notes/JUNIPER_2026-12-24_JUNIPER-CASCOR_CANDIDATE-OBJECTIVE-AND-OPTIMIZER-METAPARAMETERS-DESIGN.md` ("the cascor design": the selectors, their values and their path through the service); `juniper-cambium/notes/JUNIPER_2026-12-23_JUNIPER-CAMBIUM_SUB-PROJECT-PLAN-AND-STATUS.md` (the sub-project that tracks this work)
 
 ---
@@ -128,12 +128,44 @@ The demo's present use of Adam for candidates would then be a visible, selectabl
 |---|---|
 | This design | First issue, 2026-12-24 |
 | Dependency | juniper-cascor phase 2 (the selectors in its REST models), not started |
-| Implementation | Not started |
+| Implementation | Not started for the two selectors; `cn_weight_selection` (§10) is built |
 
 `notes/development/JUNIPER-CANOPY_POST-RELEASE_DEVELOPMENT-ROADMAP.md` is marked superseded and is not extended. Status is kept here and in the Cambium plan named above.
 
-## 10. Record of changes
+## 10. A third selector: which weights a trained candidate keeps
+
+The Overtoad directed on 2026-12-26 that juniper-cascor gain a third candidate selector, `candidate_weight_selection`, exposed in its API and shown and editable here. The cascor design's §11 defines it: `"last"` returns a candidate's weights as training left them (today's behavior and cascor's default), `"best"` returns the weights of the epoch at which its correlation was highest, and either way the reported correlation is that of the returned weights. It is built ahead of the two selectors above, along the same path. Nothing here rules C1 to C4.
+
+### 10.1 Placement and path
+
+| canopy key | cascor key | Control | Label | Values shown |
+|---|---|---|---|---|
+| `cn_weight_selection` | `candidate_weight_selection` | `cn-weight-selection-dropdown` | Candidate Weights Kept | `last` as "Last epoch", `best` as "Best epoch" |
+
+It follows §3.2's file list: a constant pair in `src/canopy_constants.py`, a dropdown in the Candidate Nodes subsection added to the track, apply and initialize callbacks, a field on `SetParamsRequest` and the key in `cn_keys`, a name-map entry in the service adapter with the key in the cold set (§3.3), the demo branch of `/api/state`, a tooltip, and a row in the read-only Parameters tab. canopy does not validate the value: cascor's schema refuses anything else.
+
+### 10.2 Demo mode honors it
+
+Unlike the two selectors of §4, this one costs the demo almost nothing, and the demo already takes a side. `DemoMode._train_candidate` keeps the weights of a candidate's best step, so the demo has always behaved as `"best"`. It also paired each correlation with the weights after that step's update rather than the weights it measured, so the correlation it reported was not quite that of the weights it kept.
+
+So, provisionally (C5 below):
+
+- the demo implements both values. `"best"` keeps the weights it measured at the best step, so the reported correlation is theirs; `"last"` keeps the final weights and reports their correlation, measured once more after the loop.
+- the demo's own default stays `"best"`, its present behavior. `/api/state` reports the value in force in each mode, so the dropdown shows `Best epoch` in demo mode and cascor's value, `Last epoch` unless changed, in service mode. The difference between the modes is shown rather than hidden.
+
+### 10.3 Decisions, provisional
+
+| ID | Decision |
+|---|---|
+| C5 | The key, control and label of §10.1; demo mode honors the selector with its own default `"best"` (§10.2) |
+
+### 10.4 Tests
+
+Those of §7 for one key: the parameter-map completeness test covers the new input; the option list equals cascor's; the service-mode round trip; the demo applies the value instead of skipping it, and `"last"` and `"best"` keep the weights each names; the dropdown exists and starts at the backend's value.
+
+## 11. Record of changes
 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-24 | 0.1.0 | First issue. |
+| 2026-12-26 | 0.2.0 | §10: the third selector, `candidate_weight_selection`, shown and edited as `cn_weight_selection`; provisional decision C5. The record of changes is now §11. |
