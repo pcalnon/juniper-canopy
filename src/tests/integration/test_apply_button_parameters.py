@@ -526,7 +526,7 @@ class TestApplyButtonDashboardIntegration:
                 result = manager._init_params_from_backend_handler(n=1, current_applied=None)
 
             # Result is a 29-tuple: (...27 values..., init_output_weights (D-2), applied_dict)
-            applied = result[28]
+            applied = result[29]
             assert "nn_max_hidden_units" in applied
             assert "nn_max_total_epochs" in applied
             assert "nn_growth_trigger" in applied
@@ -1300,9 +1300,9 @@ class TestPhase6EA1OutputEpochs:
             with manager.app.server.request_context(env):
                 result = manager._init_params_from_backend_handler(n=1, current_applied=None)
 
-            # NUM_OUTPUTS=29: output_epochs at index 24, optimizer_type at 25, activation at 26, init_output_weights (D-2) at 27, applied dict at 28.
+            # NUM_OUTPUTS=30: output_epochs at index 24, optimizer_type at 25, activation at 26, init_output_weights (D-2) at 27, cn_weight_selection at 28, applied dict at 29.
             assert result[24] == 42
-            applied = result[28]
+            applied = result[29]
             assert applied["nn_output_epochs"] == 42
 
     def test_cascor_adapter_maps_nn_output_epochs(self):
@@ -1548,9 +1548,9 @@ class TestPhase6EA2OptimizerType:
             with manager.app.server.request_context(env):
                 result = manager._init_params_from_backend_handler(n=1, current_applied=None)
 
-            # NUM_OUTPUTS=29: optimizer_type at index 25, applied dict at 28 (D-2 dropdown at 27).
+            # NUM_OUTPUTS=30: optimizer_type at index 25, applied dict at 29 (D-2 dropdown at 27, cn_weight_selection at 28).
             assert result[25] == "AdamW"
-            applied = result[28]
+            applied = result[29]
             assert applied["nn_optimizer_type"] == "AdamW"
 
     def test_cascor_adapter_maps_nn_optimizer_type(self):
@@ -1826,9 +1826,9 @@ class TestPhase6EA3ActivationFunction:
             with manager.app.server.request_context(env):
                 result = manager._init_params_from_backend_handler(n=1, current_applied=None)
 
-            # NUM_OUTPUTS=29: activation at index 26, applied dict at 28 (D-2 dropdown at 27).
+            # NUM_OUTPUTS=30: activation at index 26, applied dict at 29 (D-2 dropdown at 27, cn_weight_selection at 28).
             assert result[26] == "ReLU"
-            applied = result[28]
+            applied = result[29]
             assert applied["nn_activation_function_name"] == "ReLU"
 
     def test_cascor_adapter_maps_nn_activation_function(self):
@@ -1865,3 +1865,107 @@ class TestPhase6EA3ActivationFunction:
         }
         assert set(TrainingConstants.ACTIVATION_FUNCTION_OPTIONS) == cascor_literal
         assert TrainingConstants.DEFAULT_ACTIVATION_FUNCTION == "Tanh"
+
+
+class TestCandidateWeightSelection:
+    """cascor's candidate_weight_selection, shown and edited as cn_weight_selection (canopy design note 2026-12-24 §10)."""
+
+    def test_options_and_default_mirror_cascor(self):
+        """cascor declares Literal["last", "best"] with default "best" (the Overtoad's ruling of 2026-12-26)."""
+        from backend.cascor_service_adapter import CascorServiceAdapter
+        from canopy_constants import TrainingConstants
+
+        assert set(TrainingConstants.CANDIDATE_WEIGHT_SELECTION_OPTIONS) == {"last", "best"}
+        assert TrainingConstants.DEFAULT_CANDIDATE_WEIGHT_SELECTION == "best"
+        assert set(TrainingConstants.CANDIDATE_WEIGHT_SELECTION_LABELS) == set(TrainingConstants.CANDIDATE_WEIGHT_SELECTION_OPTIONS)
+        assert CascorServiceAdapter._CANOPY_TO_CASCOR_PARAM_MAP["cn_weight_selection"] == "candidate_weight_selection"
+        # applies from the next candidate-training phase: REST, never the hot WebSocket path
+        assert "candidate_weight_selection" in CascorServiceAdapter._COLD_CASCOR_PARAMS
+        assert "candidate_weight_selection" not in CascorServiceAdapter._HOT_CASCOR_PARAMS
+
+    @staticmethod
+    def _adapter(live_params):
+        from backend.cascor_service_adapter import CascorServiceAdapter
+
+        client = Mock()
+        client.update_params.return_value = {}
+        client.get_training_params.return_value = {"data": live_params}
+        return CascorServiceAdapter(service_url="http://localhost:8200", client=client), client
+
+    def test_adapter_sends_it_to_a_cascor_that_reports_it(self):
+        adapter, client = self._adapter({"candidate_weight_selection": "best", "learning_rate": 0.01})
+        with patch("settings.get_settings", return_value=Mock(use_websocket_set_params=False)):
+            result = adapter.apply_params(cn_weight_selection="last", nn_learning_rate=0.02)
+        assert client.update_params.call_args[0][0]["candidate_weight_selection"] == "last"
+        assert "cn_weight_selection" not in result["skipped"]
+
+    def test_adapter_withholds_it_from_a_cascor_that_predates_it(self):
+        """Such a cascor refuses the whole PATCH for one unknown key; the rest of the form must still apply."""
+        adapter, client = self._adapter({"learning_rate": 0.01})
+        with patch("settings.get_settings", return_value=Mock(use_websocket_set_params=False)):
+            result = adapter.apply_params(cn_weight_selection="best", nn_learning_rate=0.02)
+        sent = client.update_params.call_args[0][0]
+        assert "candidate_weight_selection" not in sent and sent["learning_rate"] == 0.02
+        assert "cn_weight_selection" in result["skipped"]
+
+    def test_track_changes_detects_it(self, reset_singletons):
+        from frontend.dashboard_manager import DashboardManager
+
+        manager = DashboardManager({})
+        applied = {**TestPhase6EA2OptimizerType()._baseline_applied(), "cn_weight_selection": "best"}
+        positional = [1000, 200, 0.01, 10, [], "convergence", 50, 0.001, 50, 1.5, 2, 1000, 0.25, 100, 0.001, 1, "preset_epochs", 500, 0.0001, 30, [], None, 1, 1]
+        form = {"nn_output_epochs": 25, "nn_optimizer_type": "Adam", "applied": applied}
+        changed, _ = manager._track_param_changes_handler(*positional, **form, cn_weight_selection="last")
+        unchanged, _ = manager._track_param_changes_handler(*positional, **form, cn_weight_selection="best")
+        assert changed is False and unchanged is True  # the return is "Apply disabled"
+
+    def test_init_from_backend_seeds_dropdown_and_store(self, reset_singletons):
+        from werkzeug.test import EnvironBuilder
+
+        from frontend.dashboard_manager import DashboardManager
+
+        manager = DashboardManager({})
+        with patch("requests.get") as mock_get:
+            mock_get.return_value = Mock(status_code=200, json=Mock(return_value={"cn_weight_selection": "last"}))
+            env = EnvironBuilder(method="GET", base_url="http://localhost:8050/dashboard/", path="/dashboard/").get_environ()
+            with manager.app.server.request_context(env):
+                result = manager._init_params_from_backend_handler(n=1, current_applied=None)
+        assert len(result) == 30
+        assert result[28] == "last"  # the dropdown, just before the applied store
+        assert result[29]["cn_weight_selection"] == "last"
+
+    def test_demo_applies_it_instead_of_skipping(self, demo_mode):
+        assert demo_mode.network.candidate_weight_selection == "best"
+        result = demo_mode.apply_params(cn_weight_selection="last")
+        assert "cn_weight_selection" not in result["skipped"]
+        assert demo_mode.network.candidate_weight_selection == "last" and demo_mode.cn_weight_selection == "last"
+        demo_mode.apply_params(cn_weight_selection="peak")
+        assert demo_mode.network.candidate_weight_selection == "last"  # an unknown value is ignored
+
+    @pytest.mark.parametrize("selection", ["best", "last"])
+    def test_demo_candidate_keeps_the_weights_it_names_and_reports_their_correlation(self, demo_mode, selection):
+        """On fixed data, Adam with a large step overshoots, so the best step and the last step differ."""
+        import torch
+
+        network = demo_mode.network
+        generator = torch.Generator().manual_seed(7)
+        network.train_x = torch.randn(80, 2, generator=generator)
+        network.train_y = (torch.randn(80, 1, generator=generator) > 0).float()
+        with torch.no_grad():  # a fresh DemoMode draws its output layer at random; zero it so the residual is fixed
+            for parameter in network.output_layer.parameters():
+                parameter.zero_()
+        start = {"weights": torch.tensor([0.05, -0.08]), "bias": torch.zeros(1)}
+        traces = {}
+        for name in ("best", "last"):
+            network.candidate_weight_selection = name
+            unit = {k: v.clone() for k, v in start.items()}
+            traces[name] = (network._train_candidate(unit, steps=10, lr=10.0), unit)
+        reported, unit = traces[selection]
+        with torch.no_grad():
+            residual = network.train_y - network.forward(network.train_x)
+            v = torch.tanh(network._cascade_features(network.train_x) @ unit["weights"] + unit["bias"])
+            vc, ec = v - v.mean(), residual - residual.mean(dim=0)
+            measured = float(((vc.unsqueeze(1) * ec).sum(dim=0) / (torch.sqrt((vc**2).sum() + 1e-8) * torch.sqrt((ec**2).sum(dim=0) + 1e-8))).abs().sum())
+        assert reported == pytest.approx(measured, abs=1e-6)  # the correlation returned is that of the weights kept
+        assert not torch.equal(traces["best"][1]["weights"], traces["last"][1]["weights"]), "precondition: the run overshot"
+        assert traces["best"][0] > traces["last"][0]

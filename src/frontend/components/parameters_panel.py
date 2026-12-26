@@ -74,6 +74,7 @@ CANDIDATE_TRAINING_PARAMS = [
     ("candidate_selection", "Candidate Selection", "—", "—", "—"),
     ("top_candidates", "Top Candidates", TrainingConstants.DEFAULT_TOP_CANDIDATES_COUNT, TrainingConstants.MIN_TOP_CANDIDATES_COUNT, TrainingConstants.MAX_TOP_CANDIDATES_COUNT),
     ("random_candidates", "Random Candidates", TrainingConstants.DEFAULT_RANDOM_CANDIDATES_COUNT, TrainingConstants.MIN_RANDOM_CANDIDATES_COUNT, TrainingConstants.MAX_RANDOM_CANDIDATES_COUNT),
+    ("weight_selection", "Candidate Weights Kept", TrainingConstants.DEFAULT_CANDIDATE_WEIGHT_SELECTION, "—", "—"),
 ]
 
 

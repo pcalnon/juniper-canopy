@@ -115,6 +115,8 @@ class MockCascorNetwork:
         self.output_size = output_size
         self.hidden_units: List[Dict[str, Any]] = []
         self.learning_rate = 0.01
+        # cascor's candidate_weight_selection: "best" keeps each candidate's best step, "last" its final weights.
+        self.candidate_weight_selection = TrainingConstants.DEFAULT_CANDIDATE_WEIGHT_SELECTION
 
         # Training history (use deque with maxlen to prevent unbounded growth)
         self.history: Dict[str, deque] = {
@@ -433,7 +435,10 @@ class MockCascorNetwork:
         Uses PyTorch autograd and Adam optimizer for gradient computation,
         matching the real CasCor implementation. Correlation is normalized
         by the product of standard deviations (Pearson correlation coefficient).
-        Includes gradient clipping and early stopping with best-weight tracking.
+        Includes gradient clipping and early stopping. ``candidate_weight_selection``
+        chooses the weights kept, as cascor's does: "best" keeps the weights of the
+        step with the highest correlation, "last" the final weights. Either way the
+        correlation returned is that of the weights kept.
 
         Args:
             unit: The candidate unit dict with 'weights', 'bias', 'activation_fn'.
@@ -441,7 +446,7 @@ class MockCascorNetwork:
             lr: Learning rate for candidate Adam optimizer.
 
         Returns:
-            Best absolute Pearson correlation value (float).
+            Absolute Pearson correlation of the weights kept (float).
         """
         x = self.train_x
         y = self.train_y
@@ -459,7 +464,17 @@ class MockCascorNetwork:
         weights = torch.nn.Parameter(unit["weights"].clone())
         bias = torch.nn.Parameter(unit["bias"].clone())
         optimizer = torch.optim.Adam([weights, bias], lr=lr)
+        e_centered = residual - residual.mean(dim=0)
 
+        def pearson(w, b):
+            v = torch.tanh(candidate_input @ w + b)
+            v_centered = v - v.mean()
+            cov = (v_centered.unsqueeze(1) * e_centered).sum(dim=0)
+            std_v = torch.sqrt((v_centered**2).sum() + 1e-8)
+            std_e = torch.sqrt((e_centered**2).sum(dim=0) + 1e-8)
+            return (cov / (std_v * std_e)).abs().sum()
+
+        keep_best = getattr(self, "candidate_weight_selection", TrainingConstants.DEFAULT_CANDIDATE_WEIGHT_SELECTION) == "best"
         best_correlation = 0.0
         patience_counter = 0
         best_weights = unit["weights"].clone()
@@ -473,39 +488,39 @@ class MockCascorNetwork:
                 break
             optimizer.zero_grad()
 
-            # Forward through candidate unit
-            z = candidate_input @ weights + bias
-            v = torch.tanh(z)
+            # Pearson correlation (normalized by std product) of the current weights
+            correlation = pearson(weights, bias)
 
-            # Pearson correlation (normalized by std product)
-            v_centered = v - v.mean()
-            e_centered = residual - residual.mean(dim=0)
-            cov = (v_centered.unsqueeze(1) * e_centered).sum(dim=0)
-            std_v = torch.sqrt((v_centered**2).sum() + 1e-8)
-            std_e = torch.sqrt((e_centered**2).sum(dim=0) + 1e-8)
-            correlation = (cov / (std_v * std_e)).abs().sum()
+            # Best-weight tracking: the correlation is of the weights BEFORE this step, so keep those.
+            abs_corr = float(correlation.detach())
+            improved = abs_corr > best_correlation
+            if improved:
+                best_correlation = abs_corr
+                patience_counter = 0
+                best_weights = weights.detach().clone()
+                best_bias = bias.detach().clone()
 
             # Maximize correlation (minimize negative)
             (-correlation).backward()
             optimizer.step()
 
-            # Early stopping with best-weight tracking
-            abs_corr = float(correlation.detach())
-            if abs_corr > best_correlation:
-                best_correlation = abs_corr
-                patience_counter = 0
-                best_weights = weights.detach().clone()
-                best_bias = bias.detach().clone()
-            else:
+            # Early stopping
+            if not improved:
                 patience_counter += 1
                 if patience_counter >= TrainingConstants.CANDIDATE_PATIENCE:
                     break
 
-        # Store best weights (not final — may have overshot)
-        unit["weights"] = best_weights
-        unit["bias"] = best_bias
-
-        return best_correlation
+        # The weights the final step left, and their own correlation (never measured inside the loop)
+        final_weights, final_bias = weights.detach().clone(), bias.detach().clone()
+        with torch.no_grad():
+            final_correlation = float(pearson(final_weights, final_bias))
+        if keep_best and best_correlation > final_correlation:
+            # "best": an earlier step beat the final weights (they overshot)
+            unit["weights"], unit["bias"] = best_weights, best_bias
+            return best_correlation
+        # "last", or "best" when the final weights are the best seen
+        unit["weights"], unit["bias"] = final_weights, final_bias
+        return final_correlation
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -2538,6 +2553,15 @@ class DemoMode:
                     setattr(self, param_name, value)
                     self.logger.info("Demo mode: %s set to %s", param_name, value)
 
+            # The demo honors cn_weight_selection in its own candidate training (MockCascorNetwork._train_candidate),
+            # from the next candidate pool on. An unknown value is ignored, as cascor would refuse it.
+            weight_selection = kwargs.get("cn_weight_selection")
+            if weight_selection in TrainingConstants.CANDIDATE_WEIGHT_SELECTION_OPTIONS:
+                self.cn_weight_selection = self.network.candidate_weight_selection = weight_selection
+                self.logger.info("Demo mode: cn_weight_selection set to %s", weight_selection)
+            elif weight_selection is not None:
+                self.logger.warning("Demo mode: unknown cn_weight_selection %r ignored", weight_selection)
+
         # Update TrainingState with new parameter values
         if self.training_state:
             updates = {}
@@ -2569,6 +2593,7 @@ class DemoMode:
             "spiral_rotations",
             *nn_param_map.keys(),
             *cn_param_map.keys(),
+            "cn_weight_selection",
         }
         skipped = sorted(k for k in kwargs if k not in known_demo_keys)
         return {"ok": True, "data": {}, "skipped": skipped}

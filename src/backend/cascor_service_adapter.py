@@ -1189,6 +1189,8 @@ class CascorServiceAdapter:
         "cn_selected_candidates": "selected_candidates",
         "cn_top_candidates": "top_candidates",
         "cn_random_candidates": "random_candidates",
+        # juniper-cascor design note 2026-12-24 §11: which weights a trained candidate keeps.
+        "cn_weight_selection": "candidate_weight_selection",
     }
 
     # FRONTEND_ISSUES_PLAN_2026-05-09 §1.6 — params that are conceptually
@@ -1276,6 +1278,9 @@ class CascorServiceAdapter:
             # cold avoids racing the in-flight candidate-training pass.
             "multi_candidate",
             "candidate_selection",
+            # Which weights a trained candidate keeps: read when the next pool's tasks are built, so a
+            # change applies from the next candidate-training phase, never inside one.
+            "candidate_weight_selection",
         }
     )
 
@@ -1344,6 +1349,16 @@ class CascorServiceAdapter:
                 len(skipped),
                 skipped,
             )
+        # A cascor that predates ``candidate_weight_selection`` refuses the WHOLE PATCH for that one unknown key
+        # (its request models are ``extra="forbid"``), so the full-form apply would fail for every field. Send the
+        # key only to a cascor that reports it; otherwise drop it and report it unsupported. If cascor's params
+        # cannot be read, send it and let cascor decide.
+        if "candidate_weight_selection" in mapped:
+            live = self._fetch_cascor_params()
+            if live is not None and "candidate_weight_selection" not in live:
+                mapped.pop("candidate_weight_selection")
+                skipped = sorted(skipped + [self._CASCOR_TO_CANOPY_PARAM_MAP["candidate_weight_selection"]])
+                logger.warning("apply_params: cascor does not support candidate_weight_selection; not sending it")
         if not mapped:
             return {"ok": True, "data": {}, "skipped": skipped, "applied": [], "skipped_detail": [], "message": "No cascor-mappable params provided"}
 
@@ -1874,23 +1889,23 @@ class CascorServiceAdapter:
             return result if isinstance(result, dict) else {}
         return frame
 
-    def get_canopy_params(self) -> Dict[str, Any]:
-        """Fetch training params from cascor and map to canopy nn_*/cn_* namespace."""
+    def _fetch_cascor_params(self) -> Optional[Dict[str, Any]]:
+        """cascor's training params in its own names, or None when they cannot be read."""
         try:
             result = self._client.get_training_params()
-            # Unwrap the response: try FakeCascorClient nested format first
-            params = result.get("data", {}).get("params", {})
-            if not params and isinstance(result.get("data"), dict):
-                params = {k: v for k, v in result.get("data", {}).items() if k not in ("epochs", "dataset", "status", "meta", "timestamp")}
-            # Map to canopy namespace
-            canopy_params = {}
-            for cascor_key, canopy_key in self._CASCOR_TO_CANOPY_PARAM_MAP.items():
-                if cascor_key in params:
-                    canopy_params[canopy_key] = params[cascor_key]
-            return canopy_params
         except JuniperCascorClientError as e:
             logger.warning(f"Failed to fetch canopy params: {e}")
-            return {}
+            return None
+        # Unwrap the response: try FakeCascorClient nested format first
+        params: Dict[str, Any] = result.get("data", {}).get("params", {})
+        if not params and isinstance(result.get("data"), dict):
+            params = {k: v for k, v in result.get("data", {}).items() if k not in ("epochs", "dataset", "status", "meta", "timestamp")}
+        return params
+
+    def get_canopy_params(self) -> Dict[str, Any]:
+        """Fetch training params from cascor and map to canopy nn_*/cn_* namespace."""
+        params = self._fetch_cascor_params() or {}
+        return {canopy_key: params[cascor_key] for cascor_key, canopy_key in self._CASCOR_TO_CANOPY_PARAM_MAP.items() if cascor_key in params}
 
     # ------------------------------------------------------------------
     # Response normalization

@@ -134,7 +134,7 @@ The demo's present use of Adam for candidates would then be a visible, selectabl
 
 ## 10. A third selector: which weights a trained candidate keeps
 
-The Overtoad directed on 2026-12-26 that juniper-cascor gain a third candidate selector, `candidate_weight_selection`, exposed in its API and shown and editable here. The cascor design's §11 defines it: `"last"` returns a candidate's weights as training left them (today's behavior and cascor's default), `"best"` returns the weights of the epoch at which its correlation was highest, and either way the reported correlation is that of the returned weights. It is built ahead of the two selectors above, along the same path. Nothing here rules C1 to C4.
+The Overtoad directed on 2026-12-26 that juniper-cascor gain a third candidate selector, `candidate_weight_selection`, exposed in its API and shown and editable here. The cascor design's §11 defines it: `"last"` returns a candidate's weights as training left them (cascor's behavior before juniper-cascor#836), `"best"` returns the weights of the epoch at which its correlation was highest and is cascor's default (the Overtoad's ruling of 2026-12-26), and either way the reported correlation is that of the returned weights. It is built ahead of the two selectors above, along the same path. Nothing here rules C1 to C4.
 
 ### 10.1 Placement and path
 
@@ -151,7 +151,7 @@ Unlike the two selectors of §4, this one costs the demo almost nothing, and the
 So, provisionally (C5 below):
 
 - the demo implements both values. `"best"` keeps the weights it measured at the best step, so the reported correlation is theirs; `"last"` keeps the final weights and reports their correlation, measured once more after the loop.
-- the demo's own default stays `"best"`, its present behavior. `/api/state` reports the value in force in each mode, so the dropdown shows `Best epoch` in demo mode and cascor's value, `Last epoch` unless changed, in service mode. The difference between the modes is shown rather than hidden.
+- the demo's own default stays `"best"`, its present behavior, which matches cascor's default. `/api/state` reports the value in force in each mode, so the dropdown shows `Best epoch` in demo mode and cascor's value in service mode: `Best epoch` unless changed, or `Last epoch` against a cascor older than juniper-cascor#836, which has no such key and always keeps the last weights. Against such a cascor, canopy drops the key from an apply and reports it as skipped, because cascor's request models forbid unknown keys and would refuse the whole form.
 
 ### 10.3 Decisions, provisional
 

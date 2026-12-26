@@ -80,6 +80,18 @@ class TrainingConstants:
     DEFAULT_INIT_OUTPUT_WEIGHTS: Final[str] = "zero"
     INIT_OUTPUT_WEIGHTS_OPTIONS: Final[list] = ["zero", "random"]
 
+    # ── Candidate Nodes: which weights a trained candidate keeps (candidate_weight_selection) ──
+    # Mirrors cascor's Literal["last", "best"] in NetworkCreateRequest / TrainingParams /
+    # TrainingParamUpdateRequest and its default (juniper-cascor design note 2026-12-24 §11; the
+    # Overtoad ruled "best" the default on 2026-12-26). "best": the weights of the epoch of highest
+    # correlation; "last": as training left them, the behavior before the setting. A change applies
+    # from the next candidate-training phase. A cascor that does not report the setting keeps its last
+    # weights, so service mode shows "last" for it (CANDIDATE_WEIGHT_SELECTION_UNSUPPORTED).
+    DEFAULT_CANDIDATE_WEIGHT_SELECTION: Final[str] = "best"
+    CANDIDATE_WEIGHT_SELECTION_OPTIONS: Final[list] = ["best", "last"]
+    CANDIDATE_WEIGHT_SELECTION_LABELS: Final[dict] = {"best": "Best epoch", "last": "Last epoch"}
+    CANDIDATE_WEIGHT_SELECTION_UNSUPPORTED: Final[str] = "last"
+
     # ── Neural Network: Output-layer optimizer (Phase 6E A-2 — cascor PR #158) ──
     # Mirrors the Literal in cascor's NetworkCreateRequest / TrainingParams /
     # TrainingParamUpdateRequest. Live changes take effect at the next
