@@ -43,10 +43,8 @@
 #####################################################################################################################################################################################################
 set -o functrace
 # shellcheck disable=SC2155
-export PARENT_PATH_PARAM="$(realpath "${BASH_SOURCE[0]}")" && INIT_CONF="conf/init.conf"
-# shellcheck disable=SC2015
-# shellcheck source=conf/init.conf
-# shellcheck disable=SC1091
+export PARENT_PATH_PARAM="$(realpath "${BASH_SOURCE[0]}")" && INIT_CONF="$(dirname "$(dirname "${PARENT_PATH_PARAM}")")/conf/init.conf"
+# shellcheck disable=SC2015,SC1090
 [[ -f "${INIT_CONF}" ]] && source "${INIT_CONF}" || { echo "Init Config File Not Found. Unable to Continue."; exit 1; }
 
 
@@ -55,12 +53,16 @@ export PARENT_PATH_PARAM="$(realpath "${BASH_SOURCE[0]}")" && INIT_CONF="conf/in
 #####################################################################################################################################################################################################
 
 # Get absolute path to project root
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SRC_DIR="${SCRIPT_DIR}/src"
+PROJECT_ROOT="$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")"
+SRC_DIR="${PROJECT_ROOT}/src"
 
 # Export PYTHONPATH
 export PYTHONPATH="${SRC_DIR}:${PYTHONPATH}"
 
+# conf/init.conf exports GIT_DIR (this checkout's .git), and git obeys it over `git -C`, so tests that build
+# scratch repos under tmp_path would run git against this repository instead: config, index and commits.
+unset GIT_DIR
+
 # Run pytest with all arguments passed through
-cd "${SCRIPT_DIR}" || exit 1
-/opt/miniforge3/envs/JuniperCanopy/bin/python -m pytest "$@"
+cd "${PROJECT_ROOT}" || exit 1
+/opt/miniforge3/envs/JuniperCanopy1/bin/python -m pytest "$@"
