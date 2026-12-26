@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The Candidate Nodes card gains "Candidate Weights Kept"** (`cn_weight_selection`, cascor's `candidate_weight_selection`): **Best epoch** keeps each trained candidate's weights from the epoch of its highest correlation, **Last epoch** keeps the weights it ended with. Shown in the Parameters tab, settable through `POST /api/set_params`, and reported by `/api/state`. Design: `notes/JUNIPER_2026-12-24_JUNIPER-CANOPY_CANDIDATE-OBJECTIVE-AND-OPTIMIZER-METAPARAMETERS-DESIGN.md` §10.
+  - The default is **Best epoch**, matching juniper-cascor's new default (juniper-cascor#836, a behavior change there). In service mode the dropdown shows cascor's value; against a cascor older than #836, which has no such key and always keeps the last weights, it shows Last epoch, and an apply drops the key and reports it in `skipped`, since cascor's request models refuse unknown keys.
+  - It is a cold parameter: a change applies from the next candidate-training phase.
+
+### Changed
+
+- **Demo mode honors the setting**, with default Best epoch, its behavior until now. It now measures each candidate's correlation before the step's update, so the correlation it reports is that of the weights it keeps; it used to pair it with the weights after the update.
+
 ## [0.11.0] - 2026-12-24
 
 ### Added

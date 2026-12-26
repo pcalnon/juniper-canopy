@@ -1556,6 +1556,7 @@ async def get_state():
         state["cn_training_convergence_threshold"] = getattr(demo, "cn_training_convergence_threshold", TrainingConstants.DEFAULT_CANDIDATE_CONVERGENCE_THRESHOLD)
         state["cn_multi_candidate"] = getattr(demo, "cn_multi_candidate", TrainingConstants.DEFAULT_MULTI_CANDIDATE_ENABLED)
         state["cn_candidate_selection"] = getattr(demo, "cn_candidate_selection", "top")
+        state["cn_weight_selection"] = getattr(demo, "cn_weight_selection", TrainingConstants.DEFAULT_CANDIDATE_WEIGHT_SELECTION)
         state["cn_top_candidates"] = getattr(demo, "cn_top_candidates", TrainingConstants.DEFAULT_TOP_CANDIDATES_COUNT)
         state["cn_random_candidates"] = getattr(demo, "cn_random_candidates", TrainingConstants.DEFAULT_RANDOM_CANDIDATES_COUNT)
 
@@ -1640,6 +1641,9 @@ async def get_state():
         state.setdefault("cn_training_convergence_threshold", TrainingConstants.DEFAULT_CANDIDATE_CONVERGENCE_THRESHOLD)
         state.setdefault("cn_multi_candidate", TrainingConstants.DEFAULT_MULTI_CANDIDATE_ENABLED)
         state.setdefault("cn_candidate_selection", "top")
+        # A cascor that does not report candidate_weight_selection predates it and keeps each candidate's
+        # last weights; say so rather than show the default "best" it does not do.
+        state.setdefault("cn_weight_selection", TrainingConstants.CANDIDATE_WEIGHT_SELECTION_UNSUPPORTED)
         state.setdefault("cn_top_candidates", TrainingConstants.DEFAULT_TOP_CANDIDATES_COUNT)
         state.setdefault("cn_random_candidates", TrainingConstants.DEFAULT_RANDOM_CANDIDATES_COUNT)
 
@@ -4497,6 +4501,8 @@ class SetParamsRequest(BaseModel):
     cn_candidate_selection: str | None = None
     cn_top_candidates: int | None = None
     cn_random_candidates: int | None = None
+    # cascor candidate_weight_selection: which weights a trained candidate keeps ("best" or "last").
+    cn_weight_selection: str | None = None
 
     # Backward-compatible keys
     learning_rate: float | None = None
@@ -4573,6 +4579,7 @@ async def api_set_params(body: SetParamsRequest):
             "cn_candidate_selection",
             "cn_top_candidates",
             "cn_random_candidates",
+            "cn_weight_selection",
         ]
 
         # Collect all recognized params

@@ -29,6 +29,7 @@ CONTROL_TOOLTIPS: Dict[str, str] = {
     "cn-candidate-selection-radio": "Selection strategy for choosing candidates: top-N by correlation or random subset.",
     "cn-top-candidates-input": "Number of top-performing candidates to select (by correlation).",
     "cn-random-candidates-input": "Number of candidates to select randomly from the pool.",
+    "cn-weight-selection-dropdown": "Which weights a trained candidate keeps: those of its epoch of highest correlation (Best epoch, the default) or those training left (Last epoch, the behavior before this setting). Applies from the next candidate-training phase.",
     # Controls
     "apply-params-button": "Apply the current parameter values to the backend (takes effect on next training cycle).",
 }

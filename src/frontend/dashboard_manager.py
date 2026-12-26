@@ -1828,6 +1828,15 @@ class DashboardManager:
                                                                         ],
                                                                         id="sidebar-cn-pool-training",
                                                                     ),
+                                                                    # ── Which weights a trained candidate keeps (cascor candidate_weight_selection) ──
+                                                                    html.P("Candidate Weights Kept:", className="mb-1 fw-bold"),
+                                                                    dcc.Dropdown(
+                                                                        id="cn-weight-selection-dropdown",
+                                                                        options=[{"label": TrainingConstants.CANDIDATE_WEIGHT_SELECTION_LABELS[v], "value": v} for v in TrainingConstants.CANDIDATE_WEIGHT_SELECTION_OPTIONS],
+                                                                        value=TrainingConstants.DEFAULT_CANDIDATE_WEIGHT_SELECTION,
+                                                                        clearable=False,
+                                                                        className="mb-2",
+                                                                    ),
                                                                     # ── Multi Candidate Selection ──
                                                                     html.Div(
                                                                         [
@@ -5832,6 +5841,8 @@ class DashboardManager:
                 # changing it alone never enabled Apply while its value still
                 # applied on the next unrelated Apply.
                 Input("nn-init-output-weights-dropdown", "value"),
+                # cascor candidate_weight_selection (which weights a trained candidate keeps)
+                Input("cn-weight-selection-dropdown", "value"),
                 # Store
                 Input("applied-params-store", "data"),
             ],
@@ -5869,6 +5880,7 @@ class DashboardManager:
             nn_optimizer_type,
             nn_activation_function,
             nn_init_output_weights,
+            cn_weight_selection,
             applied,
         ):
             """Enable Apply button when parameters differ from applied values."""
@@ -5902,6 +5914,7 @@ class DashboardManager:
                 nn_activation_function,
                 applied,
                 nn_init_output_weights=nn_init_output_weights,
+                cn_weight_selection=cn_weight_selection,
             )
 
         # ── Handle Apply button click ──
@@ -5952,6 +5965,8 @@ class DashboardManager:
                 dash.dependencies.State("nn-activation-function-dropdown", "value"),
                 # init_output_weights (output-layer weight init: zero|random)
                 dash.dependencies.State("nn-init-output-weights-dropdown", "value"),
+                # cascor candidate_weight_selection (which weights a trained candidate keeps)
+                dash.dependencies.State("cn-weight-selection-dropdown", "value"),
                 # FR9 / canopy#368: the model this tab believes is selected, mirrored onto the
                 # request so the server can refuse a stale tab. State, not Input: it must never
                 # trigger an apply by itself.
@@ -5989,6 +6004,7 @@ class DashboardManager:
             nn_optimizer_type,
             nn_activation_function,
             nn_init_output_weights,
+            cn_weight_selection,
             model_key,
         ):
             """Apply parameters to backend, update applied store, and ALWAYS release the in-flight clamp (E-3)."""
@@ -6023,6 +6039,7 @@ class DashboardManager:
                     nn_optimizer_type,
                     nn_activation_function,
                     nn_init_output_weights,
+                    cn_weight_selection=cn_weight_selection,
                     nn_model=model_key,
                 )
             except Exception as e:  # E-3: a raising handler must not leave the clamp stuck
@@ -6069,6 +6086,8 @@ class DashboardManager:
                 # D-2: hydrate the init-output-weights dropdown too, so the form and
                 # the applied store agree on mount now that the field is dirty-tracked.
                 Output("nn-init-output-weights-dropdown", "value"),
+                # cascor candidate_weight_selection: hydrated so form and applied store agree on mount.
+                Output("cn-weight-selection-dropdown", "value"),
                 # Store (kept LAST so ``result[-1]`` stays the applied dict)
                 Output("applied-params-store", "data", allow_duplicate=True),
             ],
@@ -9223,6 +9242,7 @@ class DashboardManager:
         # D-2: appended AFTER ``applied`` so every existing positional caller
         # (the wrapper passes it by keyword) keeps its argument positions.
         nn_init_output_weights=None,
+        cn_weight_selection=None,
     ):
         """Enable Apply button when parameters differ from applied values."""
         if not applied:
@@ -9285,6 +9305,7 @@ class DashboardManager:
             # D-2: the apply handler stores this key (``_choice(...)`` above the
             # payload), so the dirty set can finally compare it.
             (nn_init_output_weights, "nn_init_output_weights", "str"),
+            (cn_weight_selection, "cn_weight_selection", "str"),
         ]
 
         has_changes = False
@@ -9337,6 +9358,7 @@ class DashboardManager:
         nn_optimizer_type=_UNSET,
         nn_activation_function=_UNSET,
         nn_init_output_weights=_UNSET,
+        cn_weight_selection=_UNSET,
         nn_model=None,
     ):
         """Apply parameters to backend and update applied store.
@@ -9420,6 +9442,7 @@ class DashboardManager:
             "nn_optimizer_type": _choice(nn_optimizer_type, TrainingConstants.DEFAULT_OPTIMIZER_TYPE),
             "nn_activation_function_name": _choice(nn_activation_function, TrainingConstants.DEFAULT_ACTIVATION_FUNCTION),
             "nn_init_output_weights": _choice(nn_init_output_weights, TrainingConstants.DEFAULT_INIT_OUTPUT_WEIGHTS),
+            "cn_weight_selection": _choice(cn_weight_selection, TrainingConstants.DEFAULT_CANDIDATE_WEIGHT_SELECTION),
         }
 
         if invalid_fields:
@@ -9671,7 +9694,7 @@ class DashboardManager:
 
     def _init_params_from_backend_handler(self, n, current_applied):
         """Initialize input values and applied params from backend on first load."""
-        NUM_OUTPUTS = 29  # 27 inputs + the D-2 init-output-weights dropdown + the applied store
+        NUM_OUTPUTS = 30  # 27 inputs + the D-2 init-output-weights dropdown + the weight-selection dropdown + the applied store
         if current_applied:
             return (dash.no_update,) * NUM_OUTPUTS
         try:
@@ -9708,6 +9731,7 @@ class DashboardManager:
                 # D-2: seed the field the dirty tracker now compares; without it a
                 # fresh session read "unsaved changes" on mount.
                 nn_init_output_weights = state.get("nn_init_output_weights", TrainingConstants.DEFAULT_INIT_OUTPUT_WEIGHTS)
+                cn_weight_selection = state.get("cn_weight_selection", TrainingConstants.DEFAULT_CANDIDATE_WEIGHT_SELECTION)
 
                 applied = {
                     "nn_max_iterations": nn_max_iter,
@@ -9738,6 +9762,7 @@ class DashboardManager:
                     "nn_optimizer_type": nn_optimizer_type,
                     "nn_activation_function_name": nn_activation_function,
                     "nn_init_output_weights": nn_init_output_weights,
+                    "cn_weight_selection": cn_weight_selection,
                 }
 
                 # N5 (I-4): clamp backend-seeded values into cascor's PATCH bounds
@@ -9796,6 +9821,7 @@ class DashboardManager:
                     nn_optimizer_type,
                     nn_activation_function,
                     nn_init_output_weights,
+                    cn_weight_selection,
                     applied,
                 )
         except Exception as e:

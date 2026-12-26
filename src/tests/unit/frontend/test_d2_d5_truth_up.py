@@ -110,7 +110,7 @@ class TestD2MountHydrationSeedsTheField:
 
     def test_seed_carries_the_key_and_hydrates_the_dropdown(self, dashboard_manager):
         result = self._hydrate(dashboard_manager, {"nn_init_output_weights": "zeros"})
-        assert len(result) == 29
+        assert len(result) == 30
         assert result[27] == "zeros"  # the hydrated dropdown value
         assert result[-1]["nn_init_output_weights"] == "zeros"  # the applied store stays last
 
@@ -125,7 +125,7 @@ class TestD2MountHydrationSeedsTheField:
         current += [seeded[k] for k in ("nn_growth_trigger", "nn_growth_preset_epochs", "nn_growth_convergence_threshold", "nn_patience", "nn_spiral_rotations", "nn_spiral_number", "nn_dataset_elements", "nn_dataset_noise", "cn_pool_size", "cn_correlation_threshold", "cn_selected_candidates", "cn_training_complete", "cn_training_iterations", "cn_training_convergence_threshold", "cn_patience")]
         current += [["enabled"] if seeded["cn_multi_candidate"] else []]
         current += [seeded[k] for k in ("cn_candidate_selection", "cn_top_candidates", "cn_random_candidates")]
-        disabled, status = dashboard_manager._track_param_changes_handler(*current, nn_output_epochs=seeded["nn_output_epochs"], nn_optimizer_type=seeded["nn_optimizer_type"], nn_activation_function=seeded["nn_activation_function_name"], applied=seeded, nn_init_output_weights=result[27])
+        disabled, status = dashboard_manager._track_param_changes_handler(*current, nn_output_epochs=seeded["nn_output_epochs"], nn_optimizer_type=seeded["nn_optimizer_type"], nn_activation_function=seeded["nn_activation_function_name"], applied=seeded, nn_init_output_weights=result[27], cn_weight_selection=result[28])
         assert disabled is True
         assert status is dash.no_update
 

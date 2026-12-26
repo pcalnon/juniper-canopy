@@ -291,6 +291,13 @@ applied values.
 - **Range:** 0 - 10000
 - **Effect:** Caps the number of cascade units added during training
 
+#### Candidate Weights Kept
+
+- **Type:** Dropdown in the Candidate Nodes card: **Best epoch** (`best`) or **Last epoch** (`last`)
+- **Default:** Best epoch
+- **Effect:** Chooses which weights each trained candidate keeps: those of the epoch at which its correlation was highest, or those it had when candidate training stopped. The correlation shown for a candidate is that of the weights it keeps. A change takes effect from the next candidate-training phase.
+- **Service mode** needs a juniper-cascor that has the setting (juniper-cascor#836 or later). Against an older one the dropdown shows Last epoch, which is what that cascor always does, and an Apply skips the setting and reports it as skipped.
+
 > **Note:** These controls are active in both demo and service modes.
 > In service mode, current values are also exposed through `GET /api/status` and `GET /api/state`.
 
