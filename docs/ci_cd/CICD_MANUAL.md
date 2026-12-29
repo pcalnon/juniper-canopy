@@ -998,7 +998,7 @@ A pull request opened on Monday stays green on a Thursday re-run when that added
 The step comment above `juniper-lint-agents-md-header` in `.github/workflows/ci.yml`, and the module docstring of `juniper_ci_tools.lint_agents_md_header` in `juniper-ci-tools` 0.9.1, still say this workflow auto-bumps the date and pushes. The live `run` block verifies and exits.
 The workflow header records why the rewriter was removed: a runner `git commit` is unsigned, and `required_signatures` rejects it (juniper-ml#1099); a `[skip ci]` head then left every required check at "expected" (juniper-cascor#515). Follow the `run` block.
 
-The workflow header names `tests/test_agents_md_header_schema.py` and `tests/test_agents_md_version_drift.py`. Those paths are absent from this tree. Shape and package version are the `Documentation Links` job (`ci.yml` job `docs`), which installs `juniper-ci-tools>=0.9.0,<0.10.0` and runs both console scripts with no arguments on every CI run, including pull requests that do not touch `AGENTS.md`. The behavior below is `juniper-ci-tools` 0.9.1, the wheel that range resolved to on 2026-11-04.
+The workflow header names `tests/test_agents_md_header_schema.py` and `tests/test_agents_md_version_drift.py`. Those paths are absent from this tree. Shape and package version are the `Documentation Links` job (`ci.yml` job `docs`), which installs `juniper-ci-tools>=0.9.0,<0.12.0` and runs both console scripts with no arguments on every CI run, including pull requests that do not touch `AGENTS.md`. The behavior below is `juniper-ci-tools` 0.9.1, the wheel the range of that time (`<0.10.0`) resolved to on 2026-11-04.
 
 `juniper-lint-agents-md-header` reads the header as everything before the first line that is `---` or that starts an H2 heading (`##` followed by a space). It exits 0 when that block contains `Project`, `Repository`, `Author`, `License`, `Version`, and `Last Updated` in that relative order, each with a non-empty value, and `Last Updated` matches `YYYY-MM-DD`. Extra bullets may sit between the six.
 It exits 1 when a required field is missing, empty, out of that order, or the date is not `YYYY-MM-DD`. It exits 2 when it cannot find a directory that holds both `AGENTS.md` and `.github/`, or when `AGENTS.md` is missing.
@@ -1009,7 +1009,7 @@ Two or more `**Version**:` lines, a missing `[project].version`, or a missing fi
 When you edit `AGENTS.md`, set the date line to today's UTC date in the form the error prints, and keep `**Version**:` equal to `[project].version`. Reproduce the two lints locally with the same install range:
 
 ```bash
-python -m pip install "juniper-ci-tools>=0.9.0,<0.10.0"
+python -m pip install "juniper-ci-tools>=0.9.0,<0.12.0"
 juniper-lint-agents-md-header
 juniper-lint-agents-md-version
 ```

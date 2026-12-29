@@ -546,7 +546,7 @@ Operator runbook: [AGENTS.md date check](CICD_MANUAL.md#runbook-agentsmd-date-ch
 - Permissions `contents: read`. Fork pull requests run. The job has no secret and creates no commit.
 - Checkout is SHA-pinned with comment `# v7.0.1`, `fetch-depth: 0`, `ref` the pull request head SHA. Leave the SHA in the workflow file.
 - The step passes when the first `**Last Updated**:` value equals today's UTC date, or when `git diff <base sha>...HEAD -- AGENTS.md` adds a `**Last Updated**:` line whose value is a `YYYY-MM-DD` date that is not in the future. `<base sha>` is `github.event.pull_request.base.sha`. A missing field warns and passes. A malformed or future value fails.
-- `ci.yml` job `docs` (`Documentation Links`) runs `juniper-lint-agents-md-header` and `juniper-lint-agents-md-version` from `juniper-ci-tools>=0.9.0,<0.10.0` with no arguments, on every CI run.
+- `ci.yml` job `docs` (`Documentation Links`) runs `juniper-lint-agents-md-header` and `juniper-lint-agents-md-version` from `juniper-ci-tools>=0.9.0,<0.12.0` with no arguments, on every CI run.
   Header schema (0.9.1): the block before the first `---` line or H2 heading holds `Project`, `Repository`, `Author`, `License`, `Version`, and `Last Updated` in that relative order, each non-empty, date `YYYY-MM-DD`. Extra bullets may sit between them. Version lint: one whole-file `**Version**: <token>` equals `[project].version`.
   A missing version line is a skip (exit 0) from that lint; the header lint still fails it. Two version lines exit 2.
 
