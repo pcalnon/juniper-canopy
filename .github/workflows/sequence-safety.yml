@@ -93,7 +93,9 @@ permissions:
 env:
   PYTHON_TEST_VERSION: "3.14"
   # Single source of truth for the packaged screens (rollout Wave 2 pin window).
-  CI_TOOLS_PIN: "juniper-ci-tools>=0.9.0,<0.12.0"
+  # The floor is 0.11.1: from 0.11.0 `Allow-Symbol-Loss` no longer waives a lost test, and from 0.11.1
+  # neither does `--advisory` (the allow-symbol-loss label). Only `Allow-Test-Loss` waives one.
+  CI_TOOLS_PIN: "juniper-ci-tools>=0.11.1,<0.12.0"
   # Symbol screen scope -- canopy's damage locus (app + tests under src/**). The docs
   # screen keeps the universal default (no --scope).
   SYMBOL_SCOPE: "src/**/*.py"
