@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `conf/logging_config.yaml`, which nothing read after the move above, with its entries in the Dockerfile, in `publish-image.yml`'s `paths` filter and in four `conf/get_*.conf` files and `util/script_template.bash`.
 - `ColoredFormatter`, and the `colorama` dependency.
 
+### Fixed
+
+- **`PerformanceLogger` initializes the `CascorLogger` it is.** It subclasses `CascorLogger` but never called its `__init__`, so an instance had no `name` or `logger` and every inherited method (`info`, `warning`, ...) raised `AttributeError`; only `time_operation` and `log_memory_usage`, which go through `base_logger`, worked. It now initializes itself on its base logger's name (CodeQL alert 205, open since 2026-04-30).
+
 ## [0.11.0] - 2026-12-24
 
 ### Added
