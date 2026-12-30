@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   juniper-logging would pick. It also sets `JUNIPER_CANOPY_LOG_DIR` to the checkout's `logs/`, which its sandbox can write, for
   a `.env` that asks for `custom`, and starts when `logs/` does not exist. Copy the unit again to get this.
 
+### Security
+
+- **`GET /v1/health/ready` no longer returns a dependency's URL or an exception's text** (security audit finding SEC-F35). The route answers without authentication. Each dependency's `message` is now `reachable` or `probe failed; see the service log`, and a failed probe logs the name, the URL and the failure at WARNING. Each dependency's name, `status` and `latency_ms`, the overall status and the status codes are unchanged.
+
 ## [0.12.0] - 2026-12-30
 
 ### Added
