@@ -1,0 +1,77 @@
+# =============================================================================
+# juniper-canopy — systemd SYSTEM Service Unit (template: the instance is the account)
+#
+# Runs the same checkout as juniper-canopy.service, from /home/<account>, but is
+# started by the system manager and logs to /var/log/juniper/juniper-canopy.log.
+#
+# Installation, for the account "alice":
+#   # systemd opens the log file before it creates LogsDirectory, so without this
+#   # line the first start fails with status 209/STDOUT.
+#   sudo install -d -o alice -g alice -m 0750 /var/log/juniper
+#   sudo cp scripts/juniper-canopy@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now juniper-canopy@alice
+#
+# Logs:
+#   tail -f /var/log/juniper/juniper-canopy.log
+#   Nothing rotates this file. With logrotate, use `copytruncate`: systemd keeps it open.
+#
+# Prerequisites:
+#   - conda environment "JuniperCanopy" with all dependencies installed
+#   - .env file configured in the project root (or use .env.prod as template)
+#   - JuniperData service running at JUNIPER_CANOPY_JUNIPER_DATA_URL
+# =============================================================================
+
+[Unit]
+Description=Juniper Canopy — CasCor Monitoring Dashboard
+Documentation=https://github.com/pcalnon/juniper-canopy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+LogsDirectory=juniper
+LogsDirectoryMode=0750
+StandardOutput=append:/var/log/juniper/juniper-canopy.log
+StandardError=append:/var/log/juniper/juniper-canopy.log
+WorkingDirectory=/home/%i/Development/python/Juniper/juniper-canopy/src
+# Records go to stdout, which systemd appends to the log file. The mode must be named: with both
+# streams in a file, juniper-logging 0.2 would pick `custom` and also write its own file.
+# The directory is used only if .env sets JUNIPER_CANOPY_LOG_MODE=custom: the default, ~/.local/state, is read-only here.
+Environment=JUNIPER_CANOPY_LOG_MODE=12factor
+Environment=JUNIPER_CANOPY_LOG_DIR=/home/%i/Development/python/Juniper/juniper-canopy/logs
+EnvironmentFile=-/home/%i/Development/python/Juniper/juniper-canopy/.env
+# Bind host/port come from settings (JUNIPER_CANOPY_SERVER__HOST, default 127.0.0.1 loopback;
+# JUNIPER_CANOPY_SERVER__PORT, default 8050). The SEC-F22 bind guard evaluates the setting at
+# startup, so the bind MUST be driven through settings -- a `uvicorn --host` CLI flag would
+# bypass the guard (uvicorn binds the socket without the setting ever being consulted, so the
+# guard sees the loopback default and passes while the socket is public). See juniper-ml
+# notes/JUNIPER_2026-07-06_JUNIPER-ECOSYSTEM_LAUNCH-PATH-BIND-AUDIT.md (SEC-F23).
+# To expose off-loopback you MUST attest the perimeter; the guard hard-fails on an unattested
+# non-loopback bind. Uncomment the host override AND exactly one honest attestation:
+#   Environment=JUNIPER_CANOPY_SERVER__HOST=0.0.0.0
+#   Environment=JUNIPER_CANOPY_LOOPBACK_PUBLISH_ATTESTED=true   # only if reachable solely via a loopback-only host publish
+#   Environment=JUNIPER_CANOPY_AUTH_PROXY_ATTESTED=true         # only if a fronting authenticating proxy terminates access
+ExecStart=/opt/miniforge3/envs/JuniperCanopy1/bin/python main.py
+Restart=on-failure
+RestartSec=5
+
+# Resource limits
+MemoryMax=2G
+CPUQuota=200%
+
+# Security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=-/home/%i/Development/python/Juniper/juniper-canopy/logs
+ReadWritePaths=/home/%i/Development/python/Juniper/juniper-canopy/snapshots
+ReadWritePaths=/home/%i/Development/python/Juniper/juniper-canopy/conf/layouts
+PrivateTmp=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+
+[Install]
+WantedBy=multi-user.target

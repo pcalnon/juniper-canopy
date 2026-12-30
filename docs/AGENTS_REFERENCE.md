@@ -86,7 +86,8 @@ juniper_canopy/
 ├── reports/                      # Test coverage and CI reports
 ├── scripts/                      # Service management scripts
 │   ├── generate_dep_docs.sh      # Dependency documentation generator
-│   ├── juniper-canopy.service    # Systemd service file
+│   ├── juniper-canopy.service    # systemd user unit
+│   ├── juniper-canopy@.service   # systemd system unit; logs to /var/log/juniper
 │   └── juniper-ctl               # Service control utility
 ├── src/                          # Source code
 │   ├── backend/                  # CasCor backend integration & adapters
