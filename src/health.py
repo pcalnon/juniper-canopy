@@ -28,9 +28,9 @@ just no longer routes through it for async paths.
 
 The wire contract on :class:`DependencyStatus` is unchanged — same
 ``status`` literals (``healthy`` / ``unhealthy`` / ``degraded`` /
-``not_configured``), same ``latency_ms`` semantics, and the ``message``
-text mirrors the shared lib's ``"{url} — {type(e).__name__}: {e}"``
-format on failure paths so operator dashboards keep parsing it.
+``not_configured``), same ``latency_ms`` semantics. The readiness route
+answers without authentication, so ``message`` is fixed per outcome; the
+URL and the failure go to the log.
 
 See: notes/code-review/METRICS_MONITORING_R2.1_SHARED_OBSERVABILITY_DESIGN_2026-04-28.md
 and METRICS_MONITORING_R4_ENTRY_PLAN_2026-05-01.md in juniper-ml.
@@ -47,6 +47,10 @@ from pydantic import BaseModel
 __all__ = ["DependencyStatus", "ErrorResponse", "ReadinessResponse", "probe_dependency"]
 
 logger = logging.getLogger("juniper_canopy.health")
+
+# The whole of what a caller is told about a probe's outcome, beside its status and latency.
+PROBE_SUCCEEDED = "reachable"
+PROBE_FAILED = "probe failed; see the service log"
 
 
 class ErrorResponse(BaseModel):
@@ -72,9 +76,8 @@ async def probe_dependency(name: str, url: str, timeout: float = 5.0) -> Depende
     Returns:
         :class:`DependencyStatus` populated with the probe outcome —
         ``status="healthy"`` on HTTP 200, ``"unhealthy"`` on any other
-        outcome (HTTP non-200, transport error, timeout). The message
-        format matches the shared synchronous probe so dashboards can
-        parse either side of the migration.
+        outcome (HTTP non-200, transport error, timeout), which is
+        logged at WARNING with the URL.
     """
     start = time.monotonic()
     try:
@@ -86,23 +89,24 @@ async def probe_dependency(name: str, url: str, timeout: float = 5.0) -> Depende
                 name=name,
                 status="healthy",
                 latency_ms=latency,
-                message=url,
+                message=PROBE_SUCCEEDED,
             )
         # Non-200 surfaces as unhealthy (matches the shared lib, which
         # raises HTTPError on 4xx/5xx and routes through the except
-        # branch). Operator dashboards parse the ``status`` field, not
-        # the HTTP code from message text.
+        # branch).
+        logger.warning("Dependency probe failed: %s at %s: HTTP %s %s", name, url, response.status_code, response.reason_phrase)
         return DependencyStatus(
             name=name,
             status="unhealthy",
             latency_ms=latency,
-            message=f"{url} — HTTPStatusError: {response.status_code} {response.reason_phrase}",
+            message=PROBE_FAILED,
         )
     except Exception as e:  # noqa: BLE001 — probe surfaces every failure mode (mirrors shared lib)
         latency = round((time.monotonic() - start) * 1000, 1)
+        logger.warning("Dependency probe failed: %s at %s: %s: %s", name, url, type(e).__name__, e)
         return DependencyStatus(
             name=name,
             status="unhealthy",
             latency_ms=latency,
-            message=f"{url} — {type(e).__name__}: {e}",
+            message=PROBE_FAILED,
         )

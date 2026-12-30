@@ -73,10 +73,10 @@ class TestProbeDependency:
             assert result.status == "healthy"
             assert result.latency_ms >= 0
             assert result.name == "Test"
-            assert result.message == "http://localhost:8100/v1/health/live"
+            assert result.message == "reachable"
 
     @pytest.mark.asyncio
-    async def test_probe_non_200_is_unhealthy(self):
+    async def test_probe_non_200_is_unhealthy(self, caplog):
         """R4.2: HTTP non-200 maps to ``unhealthy`` (matches the shared
         sync lib's contract — urllib's HTTPError on 4xx/5xx ends up in
         the unhealthy branch)."""
@@ -88,27 +88,29 @@ class TestProbeDependency:
         with patch("httpx.AsyncClient.get", new_callable=AsyncMock, return_value=mock_response):
             result = await probe_dependency("Degraded", "http://localhost:8100/v1/health/live")
             assert result.status == "unhealthy"
-            assert "503" in result.message
-            assert "HTTPStatusError" in result.message
+            assert result.message == "probe failed; see the service log"
+            assert "http://localhost:8100/v1/health/live: HTTP 503 Service Unavailable" in caplog.text
 
     @pytest.mark.asyncio
-    async def test_probe_unhealthy_on_transport_error(self):
+    async def test_probe_unhealthy_on_transport_error(self, caplog):
         import httpx
 
         with patch("httpx.AsyncClient.get", new_callable=AsyncMock, side_effect=httpx.ConnectError("refused")):
             result = await probe_dependency("Test", "http://localhost:9999/v1/health/live")
             assert result.status == "unhealthy"
-            assert "ConnectError" in result.message
+            assert result.message == "probe failed; see the service log"
+            assert "http://localhost:9999/v1/health/live: ConnectError: refused" in caplog.text
 
     @pytest.mark.asyncio
-    async def test_probe_timeout(self):
+    async def test_probe_timeout(self, caplog):
         import httpx
 
         with patch("httpx.AsyncClient.get", new_callable=AsyncMock, side_effect=httpx.ReadTimeout("timeout")):
             result = await probe_dependency("Slow", "http://localhost:8100/v1/health/live", timeout=0.1)
             assert result.status == "unhealthy"
             assert result.latency_ms is not None
-            assert "ReadTimeout" in result.message
+            assert result.message == "probe failed; see the service log"
+            assert "ReadTimeout" in caplog.text
 
     @pytest.mark.asyncio
     async def test_probe_runs_concurrently_not_serially_under_fanout(self):
@@ -203,7 +205,7 @@ class TestCanopyHealthEndpoints:
         assert "mode" in body["details"]
         assert "training_active" in body["details"]
 
-    def test_readiness_includes_data_dependency(self, client, juniper_data_fake):
+    def test_readiness_includes_data_dependency(self, client, juniper_data_fake, caplog):
         """Test readiness probes JuniperData.
 
         The unit lane's juniper-data fake (conftest.py) refuses the connect, as CI's empty runner does, so the answer
@@ -215,8 +217,9 @@ class TestCanopyHealthEndpoints:
         data_dep = body["dependencies"]["juniper_data"]
         assert data_dep["name"] == "JuniperData Service"
         assert data_dep["status"] == "unhealthy"
-        assert data_dep["message"].startswith("http://localhost:8100/v1/health/live ")
-        assert data_dep["message"].endswith(" ConnectError: All connection attempts failed")
+        assert data_dep["message"] == "probe failed; see the service log"
+        assert "localhost:8100" not in response.text
+        assert "http://localhost:8100/v1/health/live: ConnectError: All connection attempts failed" in caplog.text
         assert juniper_data_fake.answered == ["GET http://localhost:8100/v1/health/live"]
 
     def test_readiness_cascor_not_configured(self, client):
@@ -242,19 +245,22 @@ class TestReadinessAgainstTheJuniperDataFake:
         body = response.json()
         data_dep = body["dependencies"]["juniper_data"]
         assert response.status_code == 200
-        assert (body["status"], data_dep["status"], data_dep["message"]) == ("ready", "healthy", "http://localhost:8100/v1/health/live")
+        assert (body["status"], data_dep["status"], data_dep["message"]) == ("ready", "healthy", "reachable")
+        assert "localhost:8100" not in response.text
         assert data_dep["latency_ms"] is not None
         assert body["dependencies"]["juniper_cascor"]["status"] == "not_configured"
         assert juniper_data_fake.answered == ["GET http://localhost:8100/v1/health/live"]
 
-    def test_an_error_status_from_juniper_data_degrades_canopy(self, client, juniper_data_fake):
+    def test_an_error_status_from_juniper_data_degrades_canopy(self, client, juniper_data_fake, caplog):
         juniper_data_fake.answer(503)
         response = client.get("/v1/health/ready")
         body = response.json()
         data_dep = body["dependencies"]["juniper_data"]
         assert response.status_code == 200
         assert (body["status"], data_dep["status"]) == ("degraded", "unhealthy")
-        assert data_dep["message"].endswith(" HTTPStatusError: 503 Service Unavailable")
+        assert data_dep["message"] == "probe failed; see the service log"
+        assert "localhost:8100" not in response.text
+        assert "http://localhost:8100/v1/health/live: HTTP 503 Service Unavailable" in caplog.text
 
     def test_a_refused_juniper_data_degrades_canopy(self, client, juniper_data_fake):
         response = client.get("/v1/health/ready")
@@ -270,11 +276,12 @@ class TestReadinessAgainstTheJuniperDataFake:
         body = client.get("/v1/health/ready").json()
         assert (body["status"], body["dependencies"]["juniper_data"]["status"]) == ("degraded", "unhealthy")
 
-    async def test_a_failure_that_is_not_an_httpx_http_error_is_still_unhealthy(self):
+    async def test_a_failure_that_is_not_an_httpx_http_error_is_still_unhealthy(self, caplog):
         """httpx.InvalidURL is not an httpx.HTTPError: the probe still answers ``unhealthy`` rather than raising into the lifespan."""
         result = await probe_dependency("JuniperData", "http://localhost:80a0/v1/health/live")
         assert result.status == "unhealthy"
-        assert "InvalidURL" in result.message
+        assert result.message == "probe failed; see the service log"
+        assert "InvalidURL" in caplog.text
 
 
 @pytest.mark.unit

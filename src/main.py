@@ -473,7 +473,7 @@ async def lifespan(app: FastAPI):
         juniper_data_available = True
         system_logger.info("JuniperData reachable at %s (%.1fms)", juniper_data_url, data_probe.latency_ms)
     else:
-        system_logger.warning("JuniperData unreachable at %s: %s", juniper_data_url, data_probe.message)
+        system_logger.warning("JuniperData unreachable at %s", juniper_data_url)
 
     # Probe JuniperCascor at startup (service mode only) — fallback to demo on failure.
     backend_initialized = False
