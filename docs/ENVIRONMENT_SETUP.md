@@ -1043,6 +1043,12 @@ logging:
 
 The default mode is `12factor` under Kubernetes, in a container and in a systemd unit whose output goes to the journal, and `custom` elsewhere. The deprecated `CASCOR_LOG_LEVEL` and `CANOPY_LOG_FORMAT` are still read, below the `JUNIPER_CANOPY_LOG_*` names. `conf/logging_config.yaml` and the per-handler `CASCOR_CONSOLE_LOG_LEVEL` / `CASCOR_FILE_LOG_LEVEL` are gone: a sink has no level of its own.
 
+**systemd units.** `scripts/juniper-canopy.service` is a user unit: it runs in `12factor` mode and the journal keeps its records
+(`journalctl --user -u juniper-canopy`). `scripts/juniper-canopy@.service` is a system unit whose instance is the account it runs as
+(`juniper-canopy@alice`); it appends stdout and stderr to `/var/log/juniper/juniper-canopy.log`. Create that directory before the first
+start, as the unit's header shows: systemd opens the file before it creates `LogsDirectory`, and the start fails with status
+`209/STDOUT` otherwise. Nothing rotates the file. Both units set `JUNIPER_CANOPY_LOG_MODE`; a value in `.env` overrides it.
+
 ---
 
 ### Docker Environment
