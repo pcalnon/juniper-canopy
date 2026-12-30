@@ -129,13 +129,19 @@ class TestAuditLogger:
         audit = logging.getLogger("canopy.audit")
         other = logging.NullHandler()
         audit.addHandler(other)
+        # What is on the logger before the first call: ``other``, the capture handlers pytest 9 attaches to a logger
+        # that does not propagate, and the handler an earlier test's call installed, which the first call replaces.
+        present = list(audit.handlers)  # held, so a replaced handler's id is not reused
+        before = {id(h) for h in present}
         try:
             configure_audit_logger(mode="12factor")
-            first = [h for h in audit.handlers if h is not other]
+            first = [h for h in audit.handlers if id(h) not in before]
+            kept = [h for h in audit.handlers if id(h) in before]
             configure_audit_logger(mode="12factor", log_format="json")
-            second = [h for h in audit.handlers if h is not other]
+            second = [h for h in audit.handlers if id(h) not in before]
             assert len(first) == len(second) == 1 and first[0] is not second[0]
             assert other in audit.handlers
+            assert [h for h in audit.handlers if id(h) in before] == kept
             assert audit.propagate is False and audit.level == logging.INFO
         finally:
             audit.removeHandler(other)
