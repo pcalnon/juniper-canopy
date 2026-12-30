@@ -824,7 +824,7 @@ See [CASCOR_BACKEND_QUICK_START.md](CASCOR_BACKEND_QUICK_START.md#common-issues)
 
 ```bash
 # Look for startup sync logs
-rg "state synced|attached to existing cascor network|State sync complete" logs/system.log
+rg "state synced|attached to existing cascor network|State sync complete" ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log
 
 # Confirm service URL is configured and demo mode is not forced
 echo "$CASCOR_SERVICE_URL"

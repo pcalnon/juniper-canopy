@@ -5,7 +5,7 @@
 **Author**: Paul Calnon
 **License**: MIT License
 **Version**: 0.11.0
-**Last Updated**: 2026-12-29
+**Last Updated**: 2026-12-30
 
 ---
 
@@ -638,11 +638,13 @@ system_logger.error("Error occurred")
 ### Log Locations
 
 ```bash
+$XDG_STATE_HOME/juniper/juniper-canopy/logs/   # default ~/.local/state/...; ~/Library/Logs/Juniper/juniper-canopy on macOS
+└── juniper_canopy.<pid>.log                   # one file per process: system, training and ui records
 logs/
-├── system.log       # System events
-├── training.log     # Training metrics
-└── ui.log           # UI interactions
+└── audit.log                                  # security audit events (JUNIPER_CANOPY_AUDIT_LOG_PATH)
 ```
+
+Files are written in custom mode only (the default from a terminal); canopy does not rotate the per-process file. Under systemd, Kubernetes or a container the mode is `12factor`: stdout, no file. Settings resolve through juniper-logging's layers: class setters on `CascorLogger`, then `JUNIPER_CANOPY_LOG_<PARAM>`, `JUNIPER_LOG_<PARAM>`, the `logging` section of `conf/app_config.yaml`, and the constants (`<PARAM>` is `LEVEL`, `MODE`, `FORMAT`, `CONSOLE`, `DIR` or `FILE`).
 
 ### Debug Mode
 
@@ -775,7 +777,7 @@ Organize files according to their purpose:
 | Documentation                     | `notes/`                                    | `notes/JUNIPER-CANOPY_POST-RELEASE_DEVELOPMENT-ROADMAP.md` |
 | Configuration                     | `conf/`                                     | `conf/app_config.yaml`                                     |
 | Datasets                          | `data/`                                     | `data/spiral_dataset.csv`                                  |
-| Logs                              | `logs/`                                     | `logs/system.log`                                          |
+| Logs                              | `$XDG_STATE_HOME/juniper/juniper-canopy/logs/` | `juniper_canopy.<pid>.log` (audit: `logs/audit.log`)     |
 | Images                            | `images/`                                   | `images/network_topology.png`                              |
 | Scripts (permanent utilities)     | `util/`                                     | `util/juniper_canopy-demo.bash`                            |
 | Scripts (single-use / temp / WIP) | `util/ad-hoc/` (create on first use)        | `util/ad-hoc/YYYY-MM-DD_one-off-cleanup.bash`              |

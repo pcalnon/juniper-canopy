@@ -86,7 +86,7 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy source code and configuration
 COPY --chown=juniper:juniper src/ ./src/
-COPY --chown=juniper:juniper conf/app_config.yaml conf/logging_config.yaml ./conf/
+COPY --chown=juniper:juniper conf/app_config.yaml ./conf/
 COPY --chown=juniper:juniper conf/layouts/ ./conf/layouts/
 
 # Create required directories
@@ -109,7 +109,9 @@ ENV PYTHONPATH=/app/src
 ENV JUNIPER_CANOPY_SERVER__HOST=127.0.0.1
 ENV JUNIPER_CANOPY_SERVER__PORT=8050
 ENV JUNIPER_CANOPY_DEMO_MODE=false
-ENV JUNIPER_CANOPY_LOG_LEVEL=INFO
+# No JUNIPER_CANOPY_LOG_LEVEL here: an image default would be an application environment variable, and outrank
+# JUNIPER_LOG_LEVEL and conf/app_config.yaml. Unset, the level resolves to INFO. A container logs in 12-factor mode
+# (stdout, no file) unless JUNIPER_CANOPY_LOG_MODE=custom.
 ENV JUNIPER_DATA_URL=http://juniper-data:8100
 ENV CASCOR_SERVICE_URL=http://juniper-cascor:8200
 

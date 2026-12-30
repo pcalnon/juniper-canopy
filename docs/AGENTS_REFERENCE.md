@@ -55,7 +55,6 @@ juniper_canopy/
 │   ├── requirements_ci.txt       # CI pip dependencies
 │   ├── Dockerfile                # Container image for Juniper Canopy
 │   ├── docker-compose.yaml       # Local stack (app + services like Redis)
-│   ├── logging_config.yaml       # Logging configuration
 │   ├── logging_colors.conf       # Color output configuration
 │   ├── init.conf                 # Shared shell init for utility scripts
 │   └── ... (60+ shell/logging/env configs)

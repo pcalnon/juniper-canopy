@@ -10,12 +10,16 @@ Environment Variables for Test Control:
     ENABLE_SLOW_TESTS: Set to "1" to run slow tests (>1s execution)
 """
 
+import atexit
 import contextlib
 import errno
 import json
+import logging
 import os
+import shutil
 import socket
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Dict
@@ -36,6 +40,20 @@ os.environ["JUNIPER_CANOPY_RATE_LIMIT_ENABLED"] = "false"
 # CRITICAL: Set new-prefix env vars to prevent DeprecationWarnings from
 # legacy CASCOR_* variables that may be present in conda activation environment.
 os.environ.setdefault("JUNIPER_CANOPY_LOG_LEVEL", os.environ.get("CASCOR_LOG_LEVEL", "DEBUG"))
+# The suite logs in custom mode with the console off, into a directory of its own under the repo's ``tmp/``: every
+# record goes to this session's file, none to stdout (a background thread logging between two tests would otherwise
+# write into pytest's own output), and none under the developer's state directory. pytest's log capture still shows a
+# failing test its records. A shell that exports any of the logging variables cannot move the suite's sinks.
+_TEST_LOG_ROOT = Path(__file__).resolve().parents[2] / "tmp"
+_TEST_LOG_ROOT.mkdir(exist_ok=True)
+_TEST_LOG_DIR = tempfile.mkdtemp(prefix="canopy-test-logs-", dir=_TEST_LOG_ROOT)
+atexit.register(shutil.rmtree, _TEST_LOG_DIR, ignore_errors=True)
+os.environ.update({"JUNIPER_CANOPY_LOG_MODE": "custom", "JUNIPER_CANOPY_LOG_CONSOLE": "false", "JUNIPER_CANOPY_LOG_DIR": _TEST_LOG_DIR})
+for _logging_variable in ("JUNIPER_CANOPY_LOG_FORMAT", "JUNIPER_CANOPY_LOG_FILE", "JUNIPER_LOG_LEVEL", "JUNIPER_LOG_FORMAT", "JUNIPER_LOG_CONSOLE", "JUNIPER_LOG_DIR", "JUNIPER_LOG_FILE"):
+    os.environ.pop(_logging_variable, None)
+# The project-wide mode is 12-factor: tests of juniper-observability's own ``configure_logging`` name other services,
+# which would otherwise write files under the developer's state directory.
+os.environ["JUNIPER_LOG_MODE"] = "12factor"
 os.environ.setdefault("JUNIPER_CANOPY_BACKEND_PATH", os.environ.get("CASCOR_BACKEND_PATH", "../juniper-cascor"))
 os.environ.setdefault("JUNIPER_CANOPY_DEMO_UPDATE_INTERVAL", os.environ.get("CASCOR_DEMO_UPDATE_INTERVAL", "1.0"))
 
@@ -65,6 +83,13 @@ if str(src_dir) not in sys.path:
     print(f"[src/tests/conftest.py] Added {src_dir} to sys.path")
 else:
     print(f"[src/tests/conftest.py] {src_dir} already in sys.path")
+
+# Set canopy's logging up once, before any test. The family's loggers set it up at their first record otherwise; a
+# first record inside ``caplog.at_level(...)`` would then have its root level undone when that block restores the
+# level it found, and every later test would filter at the stdlib default (WARNING).
+from logger.logger import CascorLogger  # noqa: E402
+
+CascorLogger.configure()
 
 # Inject stub juniper_data_client into sys.modules when not installed.
 # This allows test collection (module-level imports) and fixture patch() calls
@@ -1174,6 +1199,40 @@ class CascadeCorrelationConfig:
 """)
 
     return backend_root
+
+
+@pytest.fixture(autouse=True)
+def _restore_canopy_logging_class_settings():
+    """Undo a test's logging class setters, so its mode, directory or level cannot reach the next test."""
+    before = dict(CascorLogger._class_settings)
+    yield
+    root = logging.getLogger()
+    setup = CascorLogger._setup
+    # A test that set the root logger up itself (the observability tests replace its handlers and its level, under
+    # other service names) would leave the family's records filtered, unwritten or written twice for every later test.
+    for handler in [h for h in root.handlers if getattr(h, "_juniper_logging_app", "canopy") != "canopy"]:
+        root.removeHandler(handler)
+        handler.close()
+    intact = setup is not None and root.level == setup.level and any(getattr(handler, "_juniper_logging_app", None) == "canopy" for handler in root.handlers)
+    if CascorLogger._class_settings != before or not intact:
+        CascorLogger._class_settings.clear()
+        CascorLogger._class_settings.update(before)
+        CascorLogger.configure()
+
+
+@pytest.fixture
+def canopy_log_dir(tmp_path, monkeypatch):
+    """Custom-mode logging, console on, into a temporary directory, which is returned. The class settings are restored afterwards.
+
+    A CI runner puts ``tmp_path`` under the system temp directory, where juniper-logging refuses a log directory, so
+    that one refusal is lifted, as juniper-logging's own tests do; the interpreter's prefix stays refused.
+    """
+    monkeypatch.setattr("juniper_logging.sinks._forbidden_roots", lambda: [Path(sys.prefix).resolve()])
+    log_dir = tmp_path / "logs"
+    CascorLogger.set_mode("custom")
+    CascorLogger.set_console(True)
+    CascorLogger.set_dir(log_dir)
+    return log_dir
 
 
 # Cleanup

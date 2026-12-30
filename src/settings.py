@@ -275,9 +275,11 @@ class Settings(BaseSettings):
     demo_update_interval: float = 1.0
     demo_cascade_every: int = 30
 
-    # Logging
-    log_level: str = "INFO"
-    log_format: str = "text"
+    # Logging. ``None`` means "not set here": the level and format then resolve through juniper-logging's layers
+    # (``JUNIPER_LOG_LEVEL`` / ``JUNIPER_LOG_FORMAT``, the ``logging`` section of ``conf/app_config.yaml``, the
+    # constants: INFO and text). A default value here would be read as ``JUNIPER_CANOPY_LOG_*`` and outrank them all.
+    log_level: Optional[str] = None
+    log_format: Optional[str] = None
     sentry_dsn: Optional[str] = None
     sentry_traces_sample_rate: float = 0.1
 

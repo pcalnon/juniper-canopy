@@ -1392,7 +1392,6 @@ RUN pip install --no-cache-dir --upgrade pip && \
 # Copy application code
 COPY --chown=juniper:juniper src/ ./src/
 COPY --chown=juniper:juniper conf/app_config.yaml ./conf/
-COPY --chown=juniper:juniper conf/logging_config.yaml ./conf/
 
 # Create required directories
 RUN mkdir -p logs data images && \

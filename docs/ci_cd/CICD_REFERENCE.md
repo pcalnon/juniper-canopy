@@ -566,7 +566,7 @@ Operator runbook: [AGENTS.md date check](CICD_MANUAL.md#runbook-agentsmd-date-ch
 
 ### Container image (`publish-image.yml`)
 
-Publishes `ghcr.io/pcalnon/juniper-canopy` as one manifest for `linux/amd64` and `linux/arm64`. Each arch builds on a native runner. This workflow is separate from `ci.yml`. A pull request runs it only when one of its `paths` changes: `Dockerfile`, `requirements.lock`, `pyproject.toml`, `src/**`, `juniper_canopy/**`, `conf/app_config.yaml`, `conf/logging_config.yaml`, `conf/layouts/**`, `util/check_image_cpu_only.py`, `util/check_image_no_secrets.py`, `util/check_image_serves.py`, or the workflow file itself.
+Publishes `ghcr.io/pcalnon/juniper-canopy` as one manifest for `linux/amd64` and `linux/arm64`. Each arch builds on a native runner. This workflow is separate from `ci.yml`. A pull request runs it only when one of its `paths` changes: `Dockerfile`, `requirements.lock`, `pyproject.toml`, `src/**`, `juniper_canopy/**`, `conf/app_config.yaml`, `conf/layouts/**`, `util/check_image_cpu_only.py`, `util/check_image_no_secrets.py`, `util/check_image_serves.py`, or the workflow file itself.
 
 | Event | What runs |
 | --- | --- |

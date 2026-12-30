@@ -56,82 +56,18 @@ application:
   environment: development  # development, testing, production
 
 # Logging configuration
+#
+# Read by src/logger/logger.py as the application-config layer of the logging precedence order: every environment
+# variable (JUNIPER_CANOPY_LOG_<PARAM>, then JUNIPER_LOG_<PARAM>) and every setter outranks a key set here, and a key
+# left unset falls through to the constants. The keys are juniper-logging's six parameters.
 logging:
-  version: 1
-
-  # Global settings
-  global:
-    log_directory: logs/
-    max_file_size_mb: 500
-    backup_count: 5
-    date_format: "%Y-%m-%d %H:%M:%S"
-
-  # Console logging configuration
-  console:
-    enabled: true
-    # level: INFO
-    level: DEBUG
-    colored: true
-    format: >-
-      [%(asctime)s] | (%(funcName)s:%(lineno)d) | [%(levelname)s]> | %(message)s
-
-  # File logging configuration
-  file:
-    enabled: true
-    level: DEBUG
-    format: >-
-      [%(asctime)s] | %(name)s | (%(funcName)s:%(lineno)d)
-      | [%(levelname)s] | %(message)s
-    json_format: false
-    structured_fields:
-      - timestamp
-      - logger_name
-      - function_name
-      - line_number
-      - level
-      - message
-      - context_data
-
-  # Category-specific settings
-  categories:
-    training:
-      # console_level: INFO
-      console_level: DEBUG
-      file_level: DEBUG
-      metrics_logging: true
-
-    ui:
-      # console_level: WARNING
-      console_level: DEBUG
-      file_level: INFO
-      interaction_tracking: true
-
-    system:
-      # console_level: ERROR
-      console_level: DEBUG
-      file_level: DEBUG
-      performance_monitoring: true
-
-    communication:
-      # console_level: WARNING
-      console_level: DEBUG
-      file_level: DEBUG
-      connection_tracking: true
-
-  # Log rotation settings
-  rotation:
-    when: midnight
-    interval: 1
-    backup_count: 30
-    compress: true
-
-  # Remote logging (optional)
-  remote:
-    enabled: false
-    endpoint: http://log-aggregator:8080/logs
-    api_key: "${LOG_API_KEY}"
-    batch_size: 100
-    flush_interval: 30
+  # level: INFO  # TRACE, VERBOSE, DEBUG, INFO, STATUS, WARNING, ERROR, CRITICAL, FATAL
+  # mode: custom  # custom (the process's own file and the console) or 12factor (stdout, no file); the default is
+  #               # 12factor under Kubernetes, in a container and in a journal-connected systemd unit, custom elsewhere
+  # format: text  # text or json, in either mode
+  # console: true  # custom mode only: also write the console
+  # dir: ~/.local/state/juniper/juniper-canopy/logs  # custom mode's directory
+  # file: "juniper_canopy.{pid}.log"  # custom mode's file name; it must contain {pid}
 
 # Training parameter constraints
 training:

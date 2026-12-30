@@ -289,7 +289,7 @@ cd src && pytest tests/regression/test_cascor_staging_declared_params.py::TestMn
 
 ## Logging and Metrics
 
-Extended log levels: `TRACE (5)`, `VERBOSE (7)`, `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`, `FATAL (60)`. Config: `conf/logging_config.yaml`. Prometheus metrics use the `juniper_canopy_*` namespace (e.g., `juniper_canopy_websocket_connections_active`).
+Extended log levels: `TRACE (5)`, `VERBOSE (7)`, `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`, `FATAL (60)`. Config: `JUNIPER_CANOPY_LOG_<PARAM>`, `JUNIPER_LOG_<PARAM>`, then the `logging` section of `conf/app_config.yaml` (`<PARAM>`: `LEVEL`, `MODE`, `FORMAT`, `CONSOLE`, `DIR`, `FILE`). Prometheus metrics use the `juniper_canopy_*` namespace (e.g., `juniper_canopy_websocket_connections_active`).
 
 > See: [REFERENCE.md](REFERENCE.md#constants-reference)
 

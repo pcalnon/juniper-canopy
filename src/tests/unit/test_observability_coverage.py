@@ -236,10 +236,15 @@ class TestConfigureLoggingCoverage:
             root.removeHandler(handler)
 
     def test_invalid_log_level_defaults_to_info(self):
-        """Invalid level string should fall back to logging.INFO."""
-        configure_logging("NONEXISTENT_LEVEL", "text")
+        """An invalid level string is refused, naming it, and the root level stays as it was.
+
+        Until juniper-observability 0.5.0 an unknown name meant INFO, so a typo in a deployment's level went unseen.
+        """
         root = logging.getLogger()
-        assert root.level == logging.INFO
+        level_before = root.level
+        with pytest.raises(ValueError, match="NONEXISTENT_LEVEL"):
+            configure_logging("NONEXISTENT_LEVEL", "text")
+        assert root.level == level_before
 
     def test_case_insensitive_log_level(self):
         """Log level should be case-insensitive."""
@@ -253,13 +258,14 @@ class TestConfigureLoggingCoverage:
         root = logging.getLogger()
         formatter = root.handlers[0].formatter
         assert isinstance(formatter, JuniperJsonFormatter)
-        assert formatter._service == "my-custom-service"
+        assert formatter.service == "my-custom-service"
 
     def test_handler_level_matches_root_level(self):
-        """Handler level should match the root logger level."""
+        """The level is the root logger's; a handler has none of its own, so every sink gets the same records."""
         configure_logging("WARNING", "text")
         root = logging.getLogger()
-        assert root.handlers[0].level == logging.WARNING
+        assert root.level == logging.WARNING
+        assert root.handlers[0].level == logging.NOTSET
 
 
 @pytest.mark.unit

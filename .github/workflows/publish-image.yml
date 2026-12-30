@@ -29,8 +29,8 @@
 #        `docker run IMG python -c ...` runs python directly -- no `--entrypoint` -- and the
 #        worker's `docker run IMG --help` assertion is replaced by importing `juniper_canopy`, as
 #        ci.yml's docker smoke already does.
-#      * IMAGE INPUTS INCLUDE conf/. The Dockerfile copies `conf/app_config.yaml`,
-#        `conf/logging_config.yaml` and `conf/layouts/` into the image, so they are in the PR
+#      * IMAGE INPUTS INCLUDE conf/. The Dockerfile copies `conf/app_config.yaml` and
+#        `conf/layouts/` into the image, so they are in the PR
 #        `paths:` filter alongside `src/**` and `juniper_canopy/**` -- a filter that misses an
 #        input is a build that never runs for the change that mattered.
 #      * arm64 is a download, not a build: all 59 pins in requirements.lock ship a cp314/abi3
@@ -61,7 +61,6 @@ on:
       - "src/**"
       - "juniper_canopy/**"
       - "conf/app_config.yaml"
-      - "conf/logging_config.yaml"
       - "conf/layouts/**"
       - "util/check_image_cpu_only.py"
       - "util/check_image_no_secrets.py"

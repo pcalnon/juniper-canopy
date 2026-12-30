@@ -570,6 +570,17 @@ jobs:
           test -f dist/*.whl || (echo "::error::Wheel not found" && exit 1)
           echo "Build artifacts verified successfully"
 
+      # Logging plan PR 3.1 (LR-33, LR-40, LR-73): the precedence table runs against the wheel just built, installed
+      # into its own environment, and the script fails unless the logger it imports is the one in site-packages. It
+      # also checks that the installed copy's default log directory is outside the interpreter's prefix.
+      - name: Run the logging precedence table against the built wheel
+        run: |
+          python -m venv "${RUNNER_TEMP}/wheel-venv"
+          "${RUNNER_TEMP}/wheel-venv/bin/python" -m pip install --upgrade "pip>=26.1.1"
+          "${RUNNER_TEMP}/wheel-venv/bin/pip" install "$(ls dist/*.whl)" pytest
+          cd "${RUNNER_TEMP}"
+          JUNIPER_CANOPY_TEST_WHEEL=1 "${RUNNER_TEMP}/wheel-venv/bin/python" "${GITHUB_WORKSPACE}/src/tests/unit/test_logging_precedence.py"
+
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:

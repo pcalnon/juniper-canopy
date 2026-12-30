@@ -1020,38 +1020,28 @@ export CASCOR_CONFIG_FILE=conf/app_config.prod.yaml
 
 ### Custom Logging Configuration
 
-**Create custom logging config:**
+Logging is set up by juniper-logging. A setting resolves through these layers, highest first:
+
+| Layer | Where |
+| ----- | ----- |
+| Class setter | `CascorLogger.set_level(...)`, `set_mode`, `set_format`, `set_console`, `set_dir`, `set_file` |
+| Application variable | `JUNIPER_CANOPY_LOG_LEVEL`, `_MODE`, `_FORMAT`, `_CONSOLE`, `_DIR`, `_FILE` (a `.env` value arrives here) |
+| Project variable | `JUNIPER_LOG_LEVEL`, `_MODE`, `_FORMAT`, `_CONSOLE`, `_DIR`, `_FILE` |
+| Application configuration | the `logging` section of `conf/app_config.yaml` |
+| Constants | level `INFO`, format `text`, console on, the directory and file below |
 
 ```yaml
-# conf/logging_config.yaml
-version: 1
-disable_existing_loggers: false
-
-formatters:
-  detailed:
-    format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-  simple:
-    format: '%(levelname)s - %(message)s'
-
-handlers:
-  console:
-    class: logging.StreamHandler
-    level: DEBUG
-    formatter: simple
-    stream: ext://sys.stdout
-
-  file:
-    class: logging.handlers.RotatingFileHandler
-    level: INFO
-    formatter: detailed
-    filename: logs/system.log
-    maxBytes: 10485760  # 10MB
-    backupCount: 5
-
-root:
-  level: INFO
-  handlers: [console, file]
+# conf/app_config.yaml
+logging:
+  level: INFO      # TRACE, VERBOSE, DEBUG, INFO, STATUS, WARNING, ERROR, CRITICAL, FATAL
+  mode: custom     # custom: the process's own file and the console; 12factor: stdout, no file
+  format: text     # text or json, in either mode
+  console: true    # custom mode only
+  dir: ~/.local/state/juniper/juniper-canopy/logs
+  file: "juniper_canopy.{pid}.log"   # must contain {pid}
 ```
+
+The default mode is `12factor` under Kubernetes, in a container and in a systemd unit whose output goes to the journal, and `custom` elsewhere. The deprecated `CASCOR_LOG_LEVEL` and `CANOPY_LOG_FORMAT` are still read, below the `JUNIPER_CANOPY_LOG_*` names. `conf/logging_config.yaml` and the per-handler `CASCOR_CONSOLE_LOG_LEVEL` / `CASCOR_FILE_LOG_LEVEL` are gone: a sink has no level of its own.
 
 ---
 
