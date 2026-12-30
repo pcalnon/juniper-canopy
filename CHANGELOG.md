@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-30
+
 ### Added
 
 - **The Candidate Nodes card gains "Candidate Weights Kept"** (`cn_weight_selection`, cascor's `candidate_weight_selection`): **Best epoch** keeps each trained candidate's weights from the epoch of its highest correlation, **Last epoch** keeps the weights it ended with. Shown in the Parameters tab, settable through `POST /api/set_params`, and reported by `/api/state`. Design: `notes/JUNIPER_2026-12-24_JUNIPER-CANOPY_CANDIDATE-OBJECTIVE-AND-OPTIMIZER-METAPARAMETERS-DESIGN.md` §10.
