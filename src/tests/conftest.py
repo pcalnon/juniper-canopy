@@ -1039,8 +1039,6 @@ def _disable_settings_env_file_for_tests():
 @pytest.fixture(scope="session", autouse=True)
 def preserve_metrics_layouts():
     """Backup and restore conf/layouts/metrics_layouts.json so tests don't pollute the working tree."""
-    import shutil
-
     layouts_file = Path(__file__).resolve().parents[2] / "conf" / "layouts" / "metrics_layouts.json"
     backup_file = layouts_file.with_suffix(".json.test-backup")
 
@@ -1080,8 +1078,6 @@ def _stop_demo_instance(instance):
         except (RuntimeError, AttributeError) as exc:
             # RuntimeError: thread not started or already stopped
             # AttributeError: partially-initialized instance missing state_machine/thread
-            import logging
-
             logging.getLogger(__name__).debug("Ignoring expected error stopping DemoMode during test teardown: %s", exc)
 
 

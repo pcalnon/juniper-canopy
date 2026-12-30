@@ -521,9 +521,12 @@ class TestPerformanceLogger:
         base_logger = CascorLogger("test_perf")
         perf_logger = PerformanceLogger(base_logger)
 
-        with pytest.raises(ValueError):
+        def failing_operation():
             with perf_logger.time_operation("failing_operation"):
                 raise ValueError("Test error")
+
+        # The call form, so a static analyzer does not read the assertions below as unreachable.
+        pytest.raises(ValueError, failing_operation)
         record = _last(caplog, "test_perf")
         assert (record.levelname, record.context_data["status"], record.context_data["exception_type"]) == ("ERROR", "error", "ValueError")
 

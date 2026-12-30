@@ -355,7 +355,8 @@ def test_an_audit_event_reaches_its_channel_at_a_warning_application_level(tmp_p
     result = _run_child(_PROBE_CHILD, {"audit": str(tmp_path / "audit" / "audit.log")}, tmp_path, JUNIPER_CANOPY_LOG_LEVEL="WARNING")
     assert "probe-marker" not in result["stdout"], "the INFO application record is filtered"
     lines = [line for line in result["stdout"].splitlines() if "ws_origin_rejected" in line]
-    assert len(lines) == 1 and lines[0].startswith("[audit] [") and "https://evil.example" in lines[0]
+    assert len(lines) == 1 and lines[0].startswith("[audit] [")
+    assert json.loads(lines[0][lines[0].index("{") :])["origin"] == "https://evil.example"
     assert result["files"] == {}
 
     result = _run_child(_PROBE_CHILD, {"audit": str(tmp_path / "audit" / "audit.log")}, tmp_path, JUNIPER_CANOPY_LOG_LEVEL="WARNING", JUNIPER_CANOPY_LOG_MODE="custom", JUNIPER_CANOPY_LOG_DIR=str(tmp_path / "logs"))
