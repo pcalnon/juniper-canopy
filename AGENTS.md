@@ -5,7 +5,7 @@
 **Author**: Paul Calnon
 **License**: MIT License
 **Version**: 0.11.0
-**Last Updated**: 2026-12-29
+**Last Updated**: 2026-12-30
 
 ---
 
@@ -638,11 +638,11 @@ system_logger.error("Error occurred")
 ### Log Locations
 
 ```bash
-logs/
-├── system.log       # System events
-├── training.log     # Training metrics
-└── ui.log           # UI interactions
+~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.<pid>.log   # custom mode: one file per process
+logs/audit.log                                                        # audit events
 ```
+
+12-factor mode (container, systemd, Kubernetes) writes stdout only. Settings and layers: `docs/ENVIRONMENT_SETUP.md` § Custom Logging Configuration.
 
 ### Debug Mode
 
@@ -775,7 +775,7 @@ Organize files according to their purpose:
 | Documentation                     | `notes/`                                    | `notes/JUNIPER-CANOPY_POST-RELEASE_DEVELOPMENT-ROADMAP.md` |
 | Configuration                     | `conf/`                                     | `conf/app_config.yaml`                                     |
 | Datasets                          | `data/`                                     | `data/spiral_dataset.csv`                                  |
-| Logs                              | `logs/`                                     | `logs/system.log`                                          |
+| Logs                              | state dir (see Log Locations)               | `juniper_canopy.<pid>.log`                                 |
 | Images                            | `images/`                                   | `images/network_topology.png`                              |
 | Scripts (permanent utilities)     | `util/`                                     | `util/juniper_canopy-demo.bash`                            |
 | Scripts (single-use / temp / WIP) | `util/ad-hoc/` (create on first use)        | `util/ad-hoc/YYYY-MM-DD_one-off-cleanup.bash`              |

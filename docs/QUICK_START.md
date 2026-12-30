@@ -170,14 +170,11 @@ ws.onmessage = (event) => console.log('Received:', JSON.parse(event.data));
 ### Check Logs
 
 ```bash
-# View system logs
-tail -f logs/system.log
+# View the application log (one file per process; system, training and ui records together)
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log
 
-# View training logs
-tail -f logs/training.log
-
-# View UI logs
-tail -f logs/ui.log
+# One category (system, training or ui): JSON records carry the logger's name
+JUNIPER_CANOPY_LOG_FORMAT=json ./demo | grep '"logger": "training"'
 ```
 
 **If everything works:** ✅ Installation verified!
@@ -236,7 +233,7 @@ cd src
 #### Check logs for backend integration
 
 ```bash
-tail -f logs/system.log | grep -i "cascor"
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log | grep -i "cascor"
 ```
 
 #### Expected
@@ -389,7 +386,7 @@ curl http://localhost:8050/api/metrics
 # Should return JSON, not 404
 
 # 2. Check logs
-tail -f logs/system.log
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log
 
 # Look for errors or warnings
 
@@ -856,7 +853,7 @@ ws://localhost:8050/ws/control
 - [ ] Port 8050 available? (`lsof -i :8050`)
 - [ ] Demo mode enabled? (`export JUNIPER_CANOPY_DEMO_MODE=1`)
 - [ ] Running from correct directory? (`pwd` should end with juniper_canopy)
-- [ ] Logs showing errors? (`tail -f logs/system.log`)
+- [ ] Logs showing errors? (`tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log`)
 
 **Still stuck?** See [AGENTS.md](../AGENTS.md) Common Issues section.
 
@@ -873,17 +870,14 @@ ws://localhost:8050/ws/control
 ### Check Logs for Issues
 
 ```bash
-# System log (startup, configuration)
-tail -f logs/system.log
+# Application log (one file per process; system, training and ui records together)
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log
 
-# Training log (metrics, demo mode)
-tail -f logs/training.log
+# One category (system, training or ui): JSON records carry the logger's name
+JUNIPER_CANOPY_LOG_FORMAT=json ./demo | grep '"logger": "training"'
 
-# UI log (dashboard events)
-tail -f logs/ui.log
-
-# All logs
-tail -f logs/*.log
+# Audit log
+tail -f logs/audit.log
 ```
 
 ### Verify Configuration

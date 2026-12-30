@@ -136,7 +136,7 @@ class TestPublishWorkflowAssertsContract:
     def test_paths_filter_covers_every_input_the_dockerfile_copies(self):
         """A filter that misses an input is a build that never runs for the change that mattered."""
         paths = _workflow()["on"]["pull_request"]["paths"]
-        for required in ("Dockerfile", "requirements.lock", "pyproject.toml", "src/**", "juniper_canopy/**", "conf/app_config.yaml", "conf/logging_config.yaml", "conf/layouts/**", CHECK_SCRIPT_REL, ".github/workflows/publish-image.yml"):
+        for required in ("Dockerfile", "requirements.lock", "pyproject.toml", "src/**", "juniper_canopy/**", "conf/app_config.yaml", "conf/layouts/**", CHECK_SCRIPT_REL, ".github/workflows/publish-image.yml"):
             assert required in paths, f"{required!r} missing from the pull_request paths filter: {paths}"
 
     def test_jobs_are_guarded_to_this_packages_release_tags(self):

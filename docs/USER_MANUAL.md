@@ -1082,7 +1082,7 @@ upper-cased under the `JUNIPER_CANOPY_` prefix, with `__` between a nested secti
 ✅ **Check demo mode is running:**
 
 ```bash
-# In logs/system.log, look for:
+# On the console, or in the process's log file (~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log), look for:
 "Demo mode started with simulated training"
 "Demo training simulation started"
 ```
@@ -1102,7 +1102,7 @@ curl http://127.0.0.1:8050/api/metrics?limit=10
 ✅ **Review logs for errors:**
 
 ```bash
-tail -f logs/system.log | grep -i error
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log | grep -i error
 ```
 
 ---
@@ -1440,14 +1440,11 @@ curl http://127.0.0.1:8050/api/metrics?limit=5
 **View logs:**
 
 ```bash
-# System logs
-tail -f logs/system.log
+# Every record of every category (system, training, ui), one file per process
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log
 
-# Training logs
-tail -f logs/training.log
-
-# UI logs
-tail -f logs/ui.log
+# One category (system, training or ui): JSON records carry the logger's name
+JUNIPER_CANOPY_LOG_FORMAT=json ./demo | grep '"logger": "training"'
 ```
 
 **Check processes:**
@@ -1584,29 +1581,24 @@ frontend:
 
 ### Export and Logging
 
-**Training Logs:**
+**Application log** (custom mode, the default from a terminal): one file per process, holding the `system`, `training` and `ui` loggers' records. A text record is `[file: function:line] (timestamp) [LEVEL] message`; with `JUNIPER_CANOPY_LOG_FORMAT=json` each record also carries its `logger`.
 
 ```bash
-logs/training.log  # All training metrics
+~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.<pid>.log   # $XDG_STATE_HOME/juniper/juniper-canopy/logs; ~/Library/Logs/Juniper/juniper-canopy on macOS
 ```
 
-**System Logs:**
+`JUNIPER_CANOPY_LOG_DIR` moves the directory. Under systemd, Kubernetes or a container the mode is `12factor`: records go to stdout and no file is written, unless `JUNIPER_CANOPY_LOG_MODE=custom`.
+
+**Audit log** (`JUNIPER_CANOPY_AUDIT_LOG_PATH`, custom mode; in `12factor` mode audit events go to stdout, marked `[audit]`):
 
 ```bash
-logs/system.log    # Application events
-```
-
-**UI Interaction Logs:**
-
-```bash
-logs/ui.log        # User interactions
+logs/audit.log     # Security audit events
 ```
 
 **Log Rotation:**
 
-- Daily rotation at midnight
-- 30-day retention
-- Automatic compression
+- Application log: canopy does not rotate it. Each process writes its own file and a restart starts a new one; remove old files with `logrotate` or `tmpfiles.d`, or run in `12factor` mode and let systemd or the container runtime keep the stream.
+- Audit log: rotated daily at midnight, kept `JUNIPER_CANOPY_AUDIT_LOG_RETENTION_DAYS` days (default 90).
 
 ---
 

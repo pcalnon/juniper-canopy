@@ -183,7 +183,7 @@ INFO: Uvicorn running on http://0.0.0.0:8050
 **Check logs:**
 
 ```bash
-tail -f logs/system.log | grep -i cascor
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log | grep -i cascor
 ```
 
 **Expected:**
@@ -267,7 +267,7 @@ export CASCOR_MONITORING_HOOKS=1
 **In logs:**
 
 ```bash
-tail -f logs/system.log | grep "CasCor backend"
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log | grep "CasCor backend"
 ```
 
 **Expected output:**
@@ -459,7 +459,7 @@ python -c "from cascade_correlation.cascade_correlation import CascadeCorrelatio
 
 ```bash
 # Check logs
-tail -f logs/system.log | grep -E "(CasCor|demo)"
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log | grep -E "(CasCor|demo)"
 
 # Look for:
 # "CasCor backend not found, falling back to demo mode"
@@ -511,7 +511,7 @@ grep "monitoring_hooks" conf/app_config.yaml
 # Should be: monitoring_hooks: true
 
 # Check if hooks were installed
-tail -f logs/system.log | grep "Monitoring hooks"
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log | grep "Monitoring hooks"
 # Should see: "Monitoring hooks installed successfully"
 
 # Verify WebSocket connection

@@ -360,7 +360,7 @@ _rate_limiter: RateLimiter | None = None
 # has nothing to say (pinned in a fresh interpreter by
 # ``tests/regression/test_blank_api_key_warning_boot.py``). #660 logged it
 # there, through a module logger with no handler, so it reached only Python's
-# last-resort handler -- no level, no JSON, no Sentry, and never ``logs/system.log``.
+# last-resort handler -- no level, no JSON, no Sentry, and never the process's log file.
 # Guarded by ``_blank_key_lock``, which guards every finding recorded from that read.
 _blank_key_source: str | None = None
 _blank_key_reported = False

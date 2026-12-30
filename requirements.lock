@@ -4,9 +4,9 @@ a2wsgi==1.10.11
     # via juniper-canopy (pyproject.toml)
 annotated-doc==0.0.7
     # via fastapi
-annotated-types==0.8.0
+annotated-types==0.9.0
     # via pydantic
-anyio==4.16.0
+anyio==4.17.0
     # via
     #   fastapi
     #   httpx
@@ -26,8 +26,6 @@ click==8.5.1
     # via
     #   flask
     #   uvicorn
-colorama==0.4.6
-    # via juniper-canopy (pyproject.toml)
 comm==0.2.3
     # via dash
 dash==4.5.2
@@ -36,7 +34,7 @@ dash==4.5.2
     #   dash-bootstrap-components
 dash-bootstrap-components==2.0.4
     # via juniper-canopy (pyproject.toml)
-fastapi==0.168.4
+fastapi==0.170.4
     # via
     #   juniper-canopy (pyproject.toml)
     #   juniper-service-core
@@ -73,13 +71,19 @@ juniper-cascor-protocol==0.2.0
     # via
     #   juniper-canopy (pyproject.toml)
     #   juniper-cascor-client
+juniper-config-tools==0.1.2
+    # via juniper-logging
 juniper-data-client==0.6.0
     # via juniper-canopy (pyproject.toml)
+juniper-logging==0.1.2
+    # via
+    #   juniper-canopy (pyproject.toml)
+    #   juniper-observability
 juniper-model-core==0.3.2
     # via juniper-service-core
-juniper-observability==0.4.4
+juniper-observability==0.5.0
     # via juniper-canopy (pyproject.toml)
-juniper-service-core==0.8.1
+juniper-service-core==0.8.2
     # via juniper-canopy (pyproject.toml)
 lazy-importer==0.1.0
     # via importlib-metadata
@@ -96,7 +100,7 @@ nest-asyncio==1.6.0
     #   dash
 networkx==3.7
     # via juniper-canopy (pyproject.toml)
-numpy==2.5.5
+numpy==2.6.0
     # via
     #   juniper-canopy (pyproject.toml)
     #   juniper-cascor-protocol
@@ -130,7 +134,7 @@ pydantic-settings==2.16.4
     # via
     #   juniper-canopy (pyproject.toml)
     #   juniper-service-core
-python-dotenv==1.2.4
+python-dotenv==1.2.5
     # via
     #   pydantic-settings
     #   uvicorn

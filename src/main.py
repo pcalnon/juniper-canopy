@@ -64,6 +64,8 @@ from fastapi.requests import Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, SecretStr
 
+from audit_log import configure_audit_logger
+
 # from backend.data_adapter import DataAdapter  trunk-ignore(ruff/E402)
 # from backend.training_monitor import TrainingMonitor  trunk-ignore(ruff/E402)
 from backend.admission import CallerGoneAway, offload  # trunk-ignore(ruff/E402)
@@ -75,14 +77,15 @@ from frontend.dashboard_manager import DashboardManager
 from health import DependencyStatus, ErrorResponse, ReadinessResponse, probe_dependency
 
 # import logging
-from logger.logger import (  # LogContext,; Alert,; ColoredFormatter,; JsonFormatter,; CascorLogger,; TrainingLogger,
+from logger.logger import (  # LogContext,; Alert,; JsonFormatter,; TrainingLogger,
+    CascorLogger,
+    configure_logging,
     get_system_logger,
     get_training_logger,
     get_ui_logger,
 )
 from observability import (
     RequestIdMiddleware,
-    configure_logging,
     configure_sentry,
     get_prometheus_app,
     set_backend_status_class,
@@ -341,7 +344,10 @@ async def _seed_training_state(backend: Any) -> None:
 async def lifespan(app: FastAPI):
     """Application lifespan manager."""
     # Startup — observability
-    configure_logging(settings.log_level, settings.log_format, "juniper-canopy")
+    # The process's sinks, through juniper-logging: stdout in 12-factor mode, the process's own file and the console
+    # in custom mode. The audit channel follows the same mode, so ``log_ws_*`` events land (LR-90).
+    configure_logging(settings.log_level, settings.log_format)
+    configure_audit_logger(settings.audit_log_path, settings.audit_log_retention_days, settings.audit_log_enabled, mode=CascorLogger.get_mode(), log_format=CascorLogger.get_format())
     configure_sentry(settings.sentry_dsn, "juniper-canopy", APP_VERSION, settings.sentry_traces_sample_rate)
     if settings.metrics_enabled:
         set_build_info("juniper_canopy", APP_VERSION, git_sha=provenance_git_sha(), build_date=provenance_build_date())

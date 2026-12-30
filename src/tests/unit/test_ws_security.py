@@ -119,3 +119,76 @@ class TestAuditLogger:
 
         configure_audit_logger(enabled=False)
         log_ws_origin_rejected("/ws/training", "10.0.0.1", "http://evil.com")
+
+    def test_configure_audit_logger_replaces_only_its_own_handler(self):
+        """A second call swaps the handler the first installed and leaves any other on the logger."""
+        import logging
+
+        from audit_log import configure_audit_logger
+
+        audit = logging.getLogger("canopy.audit")
+        other = logging.NullHandler()
+        audit.addHandler(other)
+        # What is on the logger before the first call: ``other``, the capture handlers pytest 9 attaches to a logger
+        # that does not propagate, and the handler an earlier test's call installed, which the first call replaces.
+        present = list(audit.handlers)  # held, so a replaced handler's id is not reused
+        before = {id(h) for h in present}
+        try:
+            configure_audit_logger(mode="12factor")
+            first = [h for h in audit.handlers if id(h) not in before]
+            kept = [h for h in audit.handlers if id(h) in before]
+            configure_audit_logger(mode="12factor", log_format="json")
+            second = [h for h in audit.handlers if id(h) not in before]
+            assert len(first) == len(second) == 1 and first[0] is not second[0]
+            assert other in audit.handlers
+            assert [h for h in audit.handlers if id(h) in before] == kept
+            assert audit.propagate is False and audit.level == logging.INFO
+        finally:
+            audit.removeHandler(other)
+            configure_audit_logger(enabled=False)
+
+    def test_12factor_audit_event_is_one_marked_stdout_line_and_no_file(self, tmp_path, capsys):
+        """LR-90: in 12-factor mode an event is one stdout line marked as audit, in text and in JSON, and no file is opened."""
+        from audit_log import configure_audit_logger, log_ws_csrf_rejected
+
+        log_path = tmp_path / "audit" / "audit.log"
+        try:
+            configure_audit_logger(str(log_path), mode="12factor")
+            log_ws_csrf_rejected("/ws/control", "10.0.0.2", "bad\ntoken")
+            text_line = [line for line in capsys.readouterr().out.splitlines() if "ws_csrf_rejected" in line]
+            configure_audit_logger(str(log_path), mode="12factor", log_format="json")
+            log_ws_csrf_rejected("/ws/control", "10.0.0.2", "missing")
+            json_line = [line for line in capsys.readouterr().out.splitlines() if "ws_csrf_rejected" in line]
+        finally:
+            configure_audit_logger(enabled=False)
+        assert len(text_line) == 1 and text_line[0].startswith("[audit] [test_ws_security.py: test_12factor_audit_event_is_one_marked_stdout_line_and_no_file:")
+        assert len(json_line) == 1
+        record = json.loads(json_line[0])
+        assert (record["channel"], record["service"], record["logger"]) == ("audit", "juniper-canopy", "canopy.audit")
+        assert json.loads(record["message"])["reason"] == "missing"
+        assert not log_path.parent.exists()
+
+    def test_custom_audit_file_is_created_by_the_first_event_and_a_failure_never_raises(self, tmp_path, capsys):
+        """Custom mode writes the event's JSON to its own file, created by the first event; a file that cannot be written says so once (LR-42)."""
+        from audit_log import configure_audit_logger, log_ws_connect
+
+        log_path = tmp_path / "audit" / "audit.log"
+        blocked = tmp_path / "blocked"
+        blocked.write_text("a file where the audit directory should be")
+        try:
+            configure_audit_logger(str(log_path), retention_days=30)
+            assert not log_path.parent.exists(), "nothing is created at startup"
+            log_ws_connect("/ws/training", "127.0.0.1", "client-1", origin="http://localhost:8050")
+            event = json.loads(log_path.read_text())
+            assert (event["event"], event["client_id"]) == ("ws_connect", "client-1")
+            assert "ws_connect" not in capsys.readouterr().out
+
+            configure_audit_logger(str(blocked / "audit.log"))
+            log_ws_connect("/ws/training", "127.0.0.1", "client-2")
+            log_ws_connect("/ws/training", "127.0.0.1", "client-3")
+            err = capsys.readouterr().err
+        finally:
+            configure_audit_logger(enabled=False)
+        assert err.count("cannot write the audit log") == 1
+        assert "client-2" in err and "client-3" in err
+        assert blocked.read_text() == "a file where the audit directory should be"

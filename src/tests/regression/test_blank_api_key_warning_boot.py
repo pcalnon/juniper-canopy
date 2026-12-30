@@ -21,7 +21,7 @@
 #     exactly like an unset key ("running OPEN"), so the blank case carries its own WARNING. The first version logged it
 #     where the key is read: ``get_api_key_auth()``, which first runs at import (``api_key_auth = get_api_key_auth()`` in
 #     main.py), before the lifespan's ``configure_logging``. There it reached only Python's last-resort handler -- no
-#     level, no JSON, no Sentry, never logs/system.log -- and the test that covered it used ``caplog``, which hides that.
+#     level, no JSON, no Sentry, never canopy's log file -- and the test that covered it used ``caplog``, which hides that.
 #     These tests run canopy's REAL lifespan and capture on the system logger that ``configure_logging`` has configured
 #     by then, and they record whether configuration had already happened when the record arrived.
 #
@@ -38,7 +38,7 @@ import ast
 import json
 import logging
 import os
-import shutil
+import re
 import socket
 import subprocess  # nosec B404 -- runs this tree's canopy in a fresh interpreter
 import sys
@@ -100,8 +100,8 @@ def boot(monkeypatch):
         state["configure_calls"] += 1
 
     monkeypatch.setattr(main, "configure_logging", configure_logging_spy)
-    # The stdlib logger behind ``main.system_logger``: its handlers write logs/system.log,
-    # and it propagates to the root handler ``configure_logging`` installs.
+    # The stdlib logger behind ``main.system_logger``: it has no handler of its own, and
+    # propagates to the root sinks ``configure_logging`` installs.
     system = main.system_logger.logger
     capture = _Capture(state)
     # Every record, not only the blank-key ones: the refused-boot test orders the WARNING
@@ -237,9 +237,9 @@ def test_lifespan_reports_right_after_the_posture_check():
 # rewrote that line as ``api_key_auth = APIKeyAuth([_k] if (_k := get_secret("CANOPY_API_KEY")) else None)`` (mutant
 # V8): the whole CI lane passed, 6866 tests, and real uvicorn logged no blank-key line anywhere. These tests run canopy
 # in a fresh interpreter instead: a real ``import main`` with the key set, the real lifespan, and canopy's own log
-# files. The loggers write under the WORKING directory (``logger.logger.LoggerFactory`` reads
-# ``conf/logging_config.yaml`` and ``log_directory: logs/`` relative to it), so each process runs in a temporary one,
-# and ``logs/system.log`` there holds that boot's lines and nothing else.
+# file. Each process runs in a temporary working directory and logs in custom mode into ``logs/`` there
+# (``JUNIPER_CANOPY_LOG_MODE`` and ``JUNIPER_CANOPY_LOG_DIR``), so its ``juniper_canopy.<pid>.log`` holds that boot's
+# lines and nothing else.
 # ---------------------------------------------------------------------------------------------------------------------
 
 _REPORT_PREFIX = "__CANOPY_FRESH_BOOT_REPORT__"
@@ -247,6 +247,18 @@ _REPORT_PREFIX = "__CANOPY_FRESH_BOOT_REPORT__"
 # port is chosen here, and a developer's Sentry DSN must never receive a test boot.
 _SCRUBBED_PREFIXES = ("CANOPY_API_KEY", "JUNIPER_CANOPY_REQUIRE_AUTH", "JUNIPER_SKIP_AUTH_POSTURE_CHECK", "JUNIPER_CANOPY_SERVER__")
 DOCS_PATHS = ("/docs", "/docs/oauth2-redirect", "/openapi.json", "/redoc")
+
+
+# Prepended to each child script. The child logs in custom mode into its working directory, which a CI runner puts
+# under the system temp directory, where juniper-logging refuses a log directory; lift that one refusal, as
+# juniper-logging's own tests do. The interpreter's prefix stays refused.
+_LOG_DIR_PRELUDE = """
+import importlib as _importlib, sys as _sys
+from pathlib import Path as _Path
+_importlib.import_module("juniper_logging.sinks")._forbidden_roots = lambda: [_Path(_sys.prefix).resolve()]
+"""
+# The key, in a report's ``log_files``, of the file the child process wrote: its name with the PID taken out.
+_PROCESS_LOG = "juniper_canopy.log"
 
 
 def _free_port() -> int:
@@ -259,11 +271,8 @@ def _fresh_canopy(workdir: Path, script: str, env: dict[str, str]) -> dict:
     """Run ``script`` in a fresh interpreter, in ``workdir``, with this tree's ``src/`` first on the path.
 
     Returns the JSON report the script prints, plus its stdout (report line removed), its stderr and the text of every
-    ``logs/*.log`` it wrote.
+    ``logs/*.log`` it wrote, keyed by the file's name without the PID.
     """
-    (workdir / "conf").mkdir(parents=True, exist_ok=True)
-    # The repo's logging config, so the loggers are set up exactly as for a boot from the repo root.
-    shutil.copy(_SRC.parent / "conf" / "logging_config.yaml", workdir / "conf" / "logging_config.yaml")
     child_env = {name: value for name, value in os.environ.items() if not name.startswith(_SCRUBBED_PREFIXES) and "SENTRY" not in name.upper()}
     child_env.update(
         {
@@ -271,6 +280,9 @@ def _fresh_canopy(workdir: Path, script: str, env: dict[str, str]) -> dict:
             "PYTHONDONTWRITEBYTECODE": "1",
             "JUNIPER_CANOPY_DEMO_MODE": "1",
             "JUNIPER_CANOPY_LOG_LEVEL": "DEBUG",
+            # Custom mode, so the process writes its own file; the directory is the child's alone.
+            "JUNIPER_CANOPY_LOG_MODE": "custom",
+            "JUNIPER_CANOPY_LOG_DIR": str(workdir / "logs"),
             # Nothing listens on either port, so each refuses at once: juniper-data is probed at startup, and the
             # dashboard's self-calls target the server port.
             "JUNIPER_DATA_URL": f"http://127.0.0.1:{_free_port()}",
@@ -278,7 +290,7 @@ def _fresh_canopy(workdir: Path, script: str, env: dict[str, str]) -> dict:
         }
     )
     child_env.update(env)
-    result = subprocess.run([sys.executable, "-c", script], cwd=str(workdir), env=child_env, capture_output=True, text=True, timeout=240)  # nosec B603
+    result = subprocess.run([sys.executable, "-c", _LOG_DIR_PRELUDE + script], cwd=str(workdir), env=child_env, capture_output=True, text=True, timeout=240)  # nosec B603
     report_lines = [line for line in result.stdout.splitlines() if line.startswith(_REPORT_PREFIX)]
     assert result.returncode == 0 and len(report_lines) == 1, f"the fresh canopy process failed (exit {result.returncode}):\n{result.stderr[-4000:]}"
     report = json.loads(report_lines[0][len(_REPORT_PREFIX) :])
@@ -287,7 +299,7 @@ def _fresh_canopy(workdir: Path, script: str, env: dict[str, str]) -> dict:
     assert Path(report["main_file"]).resolve() == (_SRC / "main.py").resolve(), f"the child imported {report['main_file']}, not this tree's main.py"
     report["stdout"] = "\n".join(line for line in result.stdout.splitlines() if not line.startswith(_REPORT_PREFIX))
     report["stderr"] = result.stderr
-    report["log_files"] = {path.name: path.read_text(encoding="utf-8", errors="replace") for path in sorted((workdir / "logs").glob("*.log"))}
+    report["log_files"] = {re.sub(r"\.\d+\.log$", ".log", path.name): path.read_text(encoding="utf-8", errors="replace") for path in sorted((workdir / "logs").glob("*.log"))}
     return report
 
 
@@ -331,11 +343,11 @@ def test_a_fresh_process_builds_its_auth_handler_through_get_api_key_auth(blank_
 
 @pytest.mark.timeout(300)
 def test_a_fresh_boot_writes_the_blank_key_warning_to_system_log_once(blank_key_fresh_boot):
-    """The end-to-end form of the in-process tests: one line in canopy's own logs/system.log, across two startups."""
-    system_log = blank_key_fresh_boot["log_files"].get("system.log", "")
+    """The end-to-end form of the in-process tests: one line in canopy's own log file, across two startups."""
+    system_log = blank_key_fresh_boot["log_files"].get(_PROCESS_LOG, "")
     lines = [line for line in system_log.splitlines() if BLANK_MARKER in line]
-    assert len(lines) == 1, f"exactly one blank-key line in logs/system.log across two startups, got {lines}"
-    assert " | WARNING | " in lines[0]
+    assert len(lines) == 1, f"exactly one blank-key line in the process's log file across two startups, got {lines}"
+    assert ") [WARNING] " in lines[0]
     assert lines[0].endswith(ENV_WARNING)
 
 
@@ -491,11 +503,11 @@ def test_a_padded_key_never_reaches_a_log_record(padded_key_fresh_boot):
 @pytest.mark.timeout(300)
 def test_a_padded_key_warns_once_at_boot(padded_key_fresh_boot):
     """#678 follow-up: auth is enabled on a padded key exactly as set (not stripped: that would need an Overtoad ruling),
-    so boot WARNs, once, through the system logger, and logs/system.log gets the line."""
+    so boot WARNs, once, through the system logger, and the process's log file gets the line."""
     report = padded_key_fresh_boot
     padded = [warning for warning in report["warnings"] if warning["message"] == PADDED_KEY_WARNING]
     assert padded == [{"logger": "system", "level": "WARNING", "message": PADDED_KEY_WARNING}]
-    assert report["log_files"]["system.log"].count(PADDED_KEY_WARNING) == 1
+    assert report["log_files"][_PROCESS_LOG].count(PADDED_KEY_WARNING) == 1
 
 
 @pytest.mark.timeout(300)
@@ -505,4 +517,4 @@ def test_a_missing_key_file_warns_once_at_boot(padded_key_fresh_boot):
     report = padded_key_fresh_boot
     missing = [warning for warning in report["warnings"] if warning["message"] == MISSING_KEY_FILE_WARNING]
     assert missing == [{"logger": "system", "level": "WARNING", "message": MISSING_KEY_FILE_WARNING}]
-    assert report["log_files"]["system.log"].count(MISSING_KEY_FILE_WARNING) == 1
+    assert report["log_files"][_PROCESS_LOG].count(MISSING_KEY_FILE_WARNING) == 1

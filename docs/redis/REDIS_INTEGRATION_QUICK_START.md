@@ -258,7 +258,7 @@ redis-cli monitor
 
 ```bash
 # System log should show Redis connection
-tail -f logs/system.log | grep -i redis
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log | grep -i redis
 
 # Expected output:
 # INFO: Redis connection established: localhost:6379

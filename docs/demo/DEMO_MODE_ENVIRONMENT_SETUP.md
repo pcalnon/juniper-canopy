@@ -172,7 +172,7 @@ export JUNIPER_CANOPY_LOG_LEVEL=DEBUG
 ./demo
 ```
 
-Enables verbose logging to `logs/system.log`.
+Enables verbose logging, on the console and in the process's log file (`~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.<pid>.log`).
 
 ### Scenario 6: Remote Access
 
@@ -212,7 +212,7 @@ export JUNIPER_CANOPY_LOG_LEVEL=DEBUG
 ./demo
 ```
 
-Check `logs/system.log` for the startup lines — a legacy `CASCOR_*` name in use is reported there as
+Check the console, or the process's log file (`~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.<pid>.log`), for the startup lines — a legacy `CASCOR_*` name in use is reported there as
 a deprecation warning — and `GET /v1/health` for `demo_mode`.
 
 ### Test Configuration Override

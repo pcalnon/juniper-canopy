@@ -18,7 +18,7 @@
 #
 # Description:
 #     #683 validation, in FRESH canopy processes: a real ``import main`` with the environment under test, the real
-#     lifespan, canopy's own logs/system.log in a temporary working directory, and a local fake upstream that records
+#     lifespan, canopy's own log file in a temporary working directory, and a local fake upstream that records
 #     every request canopy sends it.
 #
 #     Item 1: a padded outbound key (juniper-cascor, juniper-data, recurrence) is refused where it is read, WARNed once by
@@ -35,7 +35,7 @@
 import http.server
 import json
 import os
-import shutil
+import re
 import socket
 import subprocess  # nosec B404 -- runs this tree's canopy in a fresh interpreter
 import sys
@@ -75,6 +75,18 @@ REFUSED_ENV_WARNING = (
     "{var} holds a key canopy does not send: it has leading or trailing whitespace, or a character outside printable ASCII (0x21-0x7E) such as a line break, a space or a non-ASCII character. " + "HTTP clients refuse such a header value, and the error they raise quotes it. " + "Canopy treats {var} as empty instead, so no client is handed the key: a request it would have authenticated carries the next key canopy falls back to, or none. Remove the whitespace, line break or non-ASCII character from {var}."
 )
 STARTUP_LINE = "Starting Juniper Canopy application"
+
+
+# Prepended to each child script. The child logs in custom mode into its working directory, which a CI runner puts
+# under the system temp directory, where juniper-logging refuses a log directory; lift that one refusal, as
+# juniper-logging's own tests do. The interpreter's prefix stays refused.
+_LOG_DIR_PRELUDE = """
+import importlib as _importlib, sys as _sys
+from pathlib import Path as _Path
+_importlib.import_module("juniper_logging.sinks")._forbidden_roots = lambda: [_Path(_sys.prefix).resolve()]
+"""
+# The key, in a report's ``log_files``, of the file the child process wrote: its name with the PID taken out.
+_PROCESS_LOG = "juniper_canopy.log"
 
 
 def _free_port() -> int:
@@ -125,21 +137,22 @@ class _Upstream:
 
 def _run_fresh(workdir: Path, script: str, env: dict[str, str]) -> dict:
     """Run ``script`` in a fresh interpreter in ``workdir``, with this tree's ``src/`` first on the path."""
-    (workdir / "conf").mkdir(parents=True, exist_ok=True)
-    shutil.copy(_SRC.parent / "conf" / "logging_config.yaml", workdir / "conf" / "logging_config.yaml")
     child_env = {name: value for name, value in os.environ.items() if not name.startswith(_SCRUBBED_PREFIXES) and "SENTRY" not in name.upper()}
     child_env.update(
         {
             "PYTHONPATH": os.pathsep.join([str(_SRC), child_env.get("PYTHONPATH", "")]),
             "PYTHONDONTWRITEBYTECODE": "1",
             "JUNIPER_CANOPY_LOG_LEVEL": "DEBUG",
+            # Custom mode, so the process writes its own file; the directory is the child's alone.
+            "JUNIPER_CANOPY_LOG_MODE": "custom",
+            "JUNIPER_CANOPY_LOG_DIR": str(workdir / "logs"),
             "JUNIPER_CANOPY_SERVER__PORT": str(_free_port()),
             # Nothing listens here unless a scenario points it at the fake upstream.
             "JUNIPER_DATA_URL": f"http://127.0.0.1:{_free_port()}",
         }
     )
     child_env.update(env)
-    result = subprocess.run([sys.executable, "-c", script], cwd=str(workdir), env=child_env, capture_output=True, text=True, timeout=240)  # nosec B603
+    result = subprocess.run([sys.executable, "-c", _LOG_DIR_PRELUDE + script], cwd=str(workdir), env=child_env, capture_output=True, text=True, timeout=240)  # nosec B603
     report_lines = [line for line in result.stdout.splitlines() if line.startswith(_REPORT_PREFIX)]
     assert result.returncode == 0 and len(report_lines) == 1, f"the fresh canopy process failed (exit {result.returncode}):\n{result.stderr[-4000:]}"
     report = json.loads(report_lines[0][len(_REPORT_PREFIX) :])
@@ -147,7 +160,7 @@ def _run_fresh(workdir: Path, script: str, env: dict[str, str]) -> dict:
     # wrong code while looking fine.
     assert Path(report["main_file"]).resolve() == (_SRC / "main.py").resolve(), f"the child imported {report['main_file']}, not this tree's main.py"
     report["console"] = "\n".join(line for line in (result.stdout + "\n" + result.stderr).splitlines() if not line.startswith(_REPORT_PREFIX))
-    report["log_files"] = {path.name: path.read_text(encoding="utf-8", errors="replace") for path in sorted((workdir / "logs").glob("*.log"))}
+    report["log_files"] = {re.sub(r"\.\d+\.log$", ".log", path.name): path.read_text(encoding="utf-8", errors="replace") for path in sorted((workdir / "logs").glob("*.log"))}
     return report
 
 
@@ -335,7 +348,7 @@ def test_a_refused_outbound_key_warns_once_by_name_through_the_system_logger(lea
     reports, _ = leak_boots
     report = reports[scenario]
     assert _refused_warnings(report, var) == [{"logger": "system", "level": "WARNING", "message": REFUSED_ENV_WARNING.format(var=var)}]
-    assert report["log_files"]["system.log"].count(REFUSED_ENV_WARNING.format(var=var)) == 1
+    assert report["log_files"][_PROCESS_LOG].count(REFUSED_ENV_WARNING.format(var=var)) == 1
 
 
 @pytest.mark.timeout(600)
@@ -343,7 +356,7 @@ def test_a_key_read_at_import_is_reported_before_startup_goes_on(leak_boots):
     """``settings`` reads the juniper-data key at import; its WARNING follows the posture check, ahead of the rest of
     startup, not only after ``create_backend`` (which reads the cascor key and reports again)."""
     reports, _ = leak_boots
-    lines = reports["data"]["log_files"]["system.log"].splitlines()
+    lines = reports["data"]["log_files"][_PROCESS_LOG].splitlines()
     warning = next(index for index, line in enumerate(lines) if line.endswith(REFUSED_ENV_WARNING.format(var="JUNIPER_DATA_API_KEY")))
     startup = next(index for index, line in enumerate(lines) if line.endswith(STARTUP_LINE))
     assert warning < startup

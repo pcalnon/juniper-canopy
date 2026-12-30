@@ -673,7 +673,7 @@ def _get_current_state(self):
 
 ```bash
 # Check logs
-tail -f logs/system.log
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log
 
 # Look for:
 # [ERROR] Demo mode failed to start
@@ -702,7 +702,7 @@ print(f"Stopped: {demo._stop.is_set()}")
 
 **Solutions:**
 
-1. Check for exceptions in `logs/system.log`
+1. Check for exceptions in the process's log file (`~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.<pid>.log`)
 2. Verify WebSocket connections active
 3. Reset demo mode: Send `{command: 'reset'}`
 4. Restart application

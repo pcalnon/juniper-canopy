@@ -91,7 +91,6 @@ dependencies = [
     # without burning thread-pool budget.
     "httpx>=0.27",
     "a2wsgi>=1.10.0",
-    "colorama>=0.4.6",
     "networkx>=3.0",
     "psutil>=5.9.0",
     "python-multipart>=0.0.6",
@@ -117,8 +116,19 @@ dependencies = [
     # ``send_default_pii`` and three more init options, so 0.4.2 raises
     # ``TypeError`` there at startup when a DSN is set, and the lock and CI
     # resolve 3.x. Query strings (the ?api_key= WebSocket parameter) are
-    # R-OBS-SC-3's follow-up, now 0.4.5.
-    "juniper-observability>=0.4.3,<0.5.0",
+    # R-OBS-SC-3's follow-up, now 0.4.5. 0.5.0 (PyPI, 2026-12-29) puts
+    # ``JuniperJsonFormatter`` and ``configure_logging`` on juniper-logging:
+    # the logger family's JSON formatter builds on that formatter (logging
+    # plan PR 3.1), and an unknown level name is refused instead of meaning
+    # INFO.
+    "juniper-observability>=0.5.0,<0.6.0",
+    # The shared logging foundation (logging plan PR 3.1): the level table,
+    # the resolver that ranks each setting's sources, the two modes and the
+    # sinks. ``src/logger/logger.py`` and ``src/audit_log.py`` import it
+    # directly; it is stdlib-only apart from juniper-config-tools. 0.1.1 is
+    # the first release; ``<0.3.0`` admits 0.2.x, which changes only which
+    # mode an unset one defaults to under systemd.
+    "juniper-logging>=0.1.1,<0.3.0",
     # E-8 boot-time dependency-floor self-check. canopy calls
     # ``enforce_dependency_floors(distribution="juniper-canopy")`` in its FastAPI
     # lifespan (``src/main.py``) to fail loud before binding if any installed
@@ -418,7 +428,6 @@ module = [
     "requests.*",
     "yaml.*",
     "scipy.*",
-    "colorama.*",
     "psutil.*",
     "networkx.*",
     "redis.*",

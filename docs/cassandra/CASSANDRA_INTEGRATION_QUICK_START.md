@@ -373,7 +373,7 @@ SELECT COUNT(*) FROM cascor.training_metrics;
 
 ```bash
 # System log should show Cassandra connection
-tail -f logs/system.log | grep -i cassandra
+tail -f ~/.local/state/juniper/juniper-canopy/logs/juniper_canopy.*.log | grep -i cassandra
 
 # Expected output:
 # INFO: Cassandra connection established

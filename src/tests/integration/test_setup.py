@@ -11,7 +11,7 @@ def test_imports():
     """Test that all required packages can be imported."""
     print("Testing package imports...")
     # Core required packages
-    required_packages = ["dash", "fastapi", "plotly", "torch", "numpy", "yaml", "colorama", "psutil"]
+    required_packages = ["dash", "fastapi", "plotly", "torch", "numpy", "yaml", "juniper_logging", "psutil"]
     # Optional packages (not always installed)
     optional_packages = ["redis", "pandas"]
 
