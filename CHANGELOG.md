@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`scripts/juniper-canopy@.service`, a systemd system unit** (PR 4.3 of juniper-ml's
+  `notes/JUNIPER_2026-12-26_JUNIPER-ECOSYSTEM_LOGGING-IMPLEMENTATION-PLAN.md`; LR-04, LR-C4). It appends stdout and stderr
+  to `/var/log/juniper/juniper-canopy.log`; the instance is the account it runs as. Create `/var/log/juniper` first, as its header
+  shows: systemd opens the file before it creates `LogsDirectory`. `test_systemd_units.py` checks both units with
+  `systemd-analyze verify`.
+
+### Changed
+
+- **`scripts/juniper-canopy.service` names its log mode, `JUNIPER_CANOPY_LOG_MODE=12factor`**, so its records go to the journal whatever
+  juniper-logging would pick. It also sets `JUNIPER_CANOPY_LOG_DIR` to the checkout's `logs/`, which its sandbox can write, for
+  a `.env` that asks for `custom`, and starts when `logs/` does not exist. Copy the unit again to get this.
+
 ### Security
 
 - **`GET /v1/health/ready` no longer returns a dependency's URL or an exception's text** (security audit finding SEC-F35). The route answers without authentication. Each dependency's `message` is now `reachable` or `probe failed; see the service log`, and a failed probe logs the name, the URL and the failure at WARNING. Each dependency's name, `status` and `latency_ms`, the overall status and the status codes are unchanged.

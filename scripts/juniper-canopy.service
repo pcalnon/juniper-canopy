@@ -26,6 +26,10 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/Development/python/Juniper/juniper-canopy/src
+# Records go to stdout, which the journal keeps; no log file is opened. The directory is used only
+# if .env sets JUNIPER_CANOPY_LOG_MODE=custom: the default, ~/.local/state, is read-only here.
+Environment=JUNIPER_CANOPY_LOG_MODE=12factor
+Environment=JUNIPER_CANOPY_LOG_DIR=%h/Development/python/Juniper/juniper-canopy/logs
 EnvironmentFile=-%h/Development/python/Juniper/juniper-canopy/.env
 # Bind host/port come from settings (JUNIPER_CANOPY_SERVER__HOST, default 127.0.0.1 loopback;
 # JUNIPER_CANOPY_SERVER__PORT, default 8050). The SEC-F22 bind guard evaluates the setting at
@@ -50,7 +54,7 @@ CPUQuota=200%
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%h/Development/python/Juniper/juniper-canopy/logs
+ReadWritePaths=-%h/Development/python/Juniper/juniper-canopy/logs
 ReadWritePaths=%h/Development/python/Juniper/juniper-canopy/snapshots
 ReadWritePaths=%h/Development/python/Juniper/juniper-canopy/conf/layouts
 PrivateTmp=true
