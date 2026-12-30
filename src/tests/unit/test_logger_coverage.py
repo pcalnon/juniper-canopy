@@ -45,6 +45,7 @@ from logger.logger import (  # noqa: E402
     SystemLogger,
     TrainingLogger,
     UILogger,
+    configure_logging,
     get_logger,
     get_system_logger,
     get_training_logger,
@@ -630,3 +631,91 @@ class TestContextManager:
         assert inside.context_data == {"user_id": "123", "session_id": "abc", "step": 1}
         assert after.context_data == {}
         assert (inside.filename, inside.funcName) == (THIS_FILE, "test_logging_context")
+
+
+class TestClassSettings:
+    """The class setters and getters (LR-20), first-use setup, and the two routes into the application layers."""
+
+    def test_each_setter_is_read_back_by_its_getter(self, tmp_log_dir):
+        """Should resolve every class setting at once: the getter and the sink both follow the setter."""
+        CascorLogger.set_format("json")
+        CascorLogger.set_console(False)
+        CascorLogger.set_file("renamed.{pid}.log")
+        assert (CascorLogger.get_format(), CascorLogger.get_console(), CascorLogger.get_file()) == ("json", False, "renamed.{pid}.log")
+        assert CascorLogger.get_dir() == Path(tmp_log_dir)
+        assert CascorLogger.log_file() == Path(tmp_log_dir) / f"renamed.{os.getpid()}.log"
+
+        CascorLogger("class_settings").warning("written as json")
+        entry = json.loads(_log_text().splitlines()[-1])
+        assert (entry["logger"], entry["level"], entry["message"]) == ("class_settings", "WARNING", "written as json")
+
+    def test_none_clears_a_class_setting(self, tmp_log_dir):
+        """Should fall back to the layer below when a setter is given ``None``."""
+        below = CascorLogger.get_format()
+        CascorLogger.set_format("json")
+        assert CascorLogger.get_format() == "json"
+        CascorLogger.set_format(None)
+        assert CascorLogger.get_format() == below
+
+    def test_a_refused_value_raises_and_keeps_the_setting_it_replaced(self, tmp_log_dir):
+        """Should refuse an unknown value by name, and leave both a set and an unset parameter as they were."""
+        assert CascorLogger.get_mode() == "custom"  # set by the fixture
+        with pytest.raises(ValueError, match="carbon"):
+            CascorLogger.set_mode("carbon")
+        CascorLogger.configure()  # the refused value is gone: a later setup resolves without it
+        assert CascorLogger.get_mode() == "custom"
+
+        below = CascorLogger.get_format()  # no class setting
+        with pytest.raises(ValueError, match="xml"):
+            CascorLogger.set_format("xml")
+        CascorLogger.configure()
+        assert CascorLogger.get_format() == below
+        CascorLogger("class_settings").warning("still logging")
+        assert "still logging" in _log_text()
+
+    def test_first_use_sets_logging_up(self, monkeypatch):
+        """Should set the process's logging up when the first record is logged, not at import."""
+        monkeypatch.setattr(CascorLogger, "_setup", None)
+        monkeypatch.setattr(CascorLogger, "_setup_failed", False)
+        CascorLogger("first_use").info("first record")
+        assert CascorLogger._setup is not None
+
+    def test_a_refused_setting_at_first_use_never_reaches_the_caller(self, monkeypatch, capsys):
+        """A record must not fail its caller: a refused environment value is reported once on stderr (LR-42)."""
+        monkeypatch.setattr(CascorLogger, "_setup", None)
+        monkeypatch.setattr(CascorLogger, "_setup_failed", False)
+        monkeypatch.setenv("JUNIPER_CANOPY_LOG_FORMAT", "xml")
+        logger = CascorLogger("first_use")
+        logger.error("first record")
+        logger.error("second record")
+        err = capsys.readouterr().err
+        assert err.count("juniper-canopy logging is not set up") == 1
+        assert "JUNIPER_CANOPY_LOG_FORMAT" in err
+
+    def test_configure_logging_exports_a_settings_value_the_environment_lacks(self, tmp_log_dir, monkeypatch):
+        """Should put a Settings value in the application-environment layer, and never over a value already there."""
+        monkeypatch.delenv("JUNIPER_CANOPY_LOG_LEVEL", raising=False)
+        configure_logging("ERROR", None)
+        assert os.environ["JUNIPER_CANOPY_LOG_LEVEL"] == "ERROR"
+        assert CascorLogger.get_level() == "ERROR"
+        assert "JUNIPER_CANOPY_LOG_FORMAT" not in os.environ
+
+        configure_logging("DEBUG", None)
+        assert os.environ["JUNIPER_CANOPY_LOG_LEVEL"] == "ERROR"
+        assert CascorLogger.get_level() == "ERROR"
+
+    def test_a_factory_given_a_config_path_makes_it_the_application_config(self, tmp_log_dir, tmp_path, monkeypatch):
+        """Should resolve the family from the file a ``LoggerFactory`` names, below the environment."""
+        config_file = tmp_path / "app_config.yaml"
+        config_file.write_text(yaml.safe_dump({"logging": {"level": "ERROR"}}))
+        monkeypatch.setattr(CascorLogger, "_config_path", CascorLogger._config_path)
+        monkeypatch.delenv("JUNIPER_CANOPY_LOG_LEVEL", raising=False)
+
+        factory = LoggerFactory(config_path=str(config_file))
+        CascorLogger.configure()
+        assert factory.config_manager.get_logger_config() == {"level": "ERROR"}
+        assert CascorLogger.get_level() == "ERROR"
+
+        monkeypatch.setenv("JUNIPER_CANOPY_LOG_LEVEL", "WARNING")
+        CascorLogger.configure()
+        assert CascorLogger.get_level() == "WARNING"
