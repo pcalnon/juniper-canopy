@@ -519,6 +519,8 @@ class PerformanceLogger(CascorLogger):
     """Specialized logger for performance monitoring."""
 
     def __init__(self, base_logger: CascorLogger):
+        # The same named logger as the one it times for, so the methods it inherits work too.
+        super().__init__(base_logger.name)
         self.base_logger = base_logger
 
     @contextmanager

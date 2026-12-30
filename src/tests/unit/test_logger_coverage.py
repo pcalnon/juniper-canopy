@@ -515,6 +515,9 @@ class TestPerformanceLogger:
         record = _last(caplog, "test_perf")
         assert record.getMessage().startswith("Operation completed: test_operation (")
         assert record.context_data["status"] == "success"
+        # It is a CascorLogger itself, on its base logger's name: an inherited method writes there.
+        perf_logger.info("inherited call")
+        assert (_last(caplog, "test_perf").getMessage(), perf_logger.name) == ("inherited call", "test_perf")
 
     def test_time_operation_failure(self, tmp_log_dir, test_config, caplog):
         """Should time failed operations."""
