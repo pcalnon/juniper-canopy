@@ -23,7 +23,7 @@
 #
 #     Item 1: a padded outbound key (juniper-cascor, juniper-data, recurrence) is refused where it is read, WARNed once by
 #     NAME through the configured system logger, and never sent: no request, log record, log file, console line or API
-#     body carries it -- including the /api/train/start body an ANONYMOUS caller reads with auth enabled.
+#     body carries it -- including the /api/train/start body a signed-in browser, which holds no key, reads with auth enabled.
 #     Item 2: with auth enabled, a keyless request presenting a non-ASCII X-API-Key is a 401 and a WebSocket presenting
 #     one is closed 4001 -- never an exception, whose error report recorded the real key.
 #     Item 3: the four docs routes follow the auth handler itself: 404 for a real key in CANOPY_API_KEY or in the file
@@ -218,9 +218,12 @@ with TestClient(main.app) as client:
             time.sleep(step[1])
             continue
         if kind == "anonymous-start":
-            # The key-exempt browser control surface: a keyless CSRF mint, then Start from an allowlisted Origin.
+            # The key-exempt browser control surface: a sign-in, then a CSRF mint and Start from an allowlisted Origin,
+            # neither presenting a key. The steps after this one are signed out again.
+            client.post("/login", data={"api_key": os.environ["CANOPY_API_KEY"]}, follow_redirects=False)
             token = client.get("/api/csrf").json().get("csrf_token") or ""
             response = client.post("/api/train/start", headers={"Origin": "http://localhost:8050", "X-CSRF-Token": token})
+            client.cookies.clear()
         elif kind == "non-ascii-key":
             # Raw latin-1 byte 0xA0, as both uvicorn parsers pass it.
             response = client.get("/api/status", headers={"X-API-Key": b"\\xa0"})
@@ -364,7 +367,7 @@ def test_a_key_read_at_import_is_reported_before_startup_goes_on(leak_boots):
 
 @pytest.mark.timeout(600)
 def test_an_anonymous_start_answers_without_the_key(leak_boots):
-    """The validator's extraction: auth ON, no key, a CSRF token minted keyless, Start from an allowlisted Origin."""
+    """The validator's extraction: auth ON, a signed-in browser presenting no key, its CSRF token, Start from an allowlisted Origin."""
     reports, _ = leak_boots
     report = reports["cascor"]
     assert report["auth_enabled"] is True

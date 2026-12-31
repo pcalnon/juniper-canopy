@@ -408,10 +408,12 @@ class TestNoSecretCompareCanRaiseOverHttp:
     def client(self, monkeypatch):
         from fastapi import Depends, FastAPI
         from fastapi.testclient import TestClient
+        from starlette.middleware.sessions import SessionMiddleware
 
         import csrf
         import middleware
         import security
+        import sign_in
 
         auth = APIKeyAuth([self.REAL_KEY])
         # require_browser_control_auth reads the singletons; this test's own, restored at teardown.
@@ -436,7 +438,9 @@ class TestNoSecretCompareCanRaiseOverHttp:
         def start_route():
             return {"ok": True}
 
+        app.include_router(sign_in.router)
         app.add_middleware(middleware.SecurityMiddleware, api_key_auth=auth, rate_limiter=RateLimiter(requests_per_minute=1000, enabled=True))
+        app.add_middleware(SessionMiddleware, secret_key="session-secret-683v")  # nosec B106 -- a test's own
         # A raise must come back as the 500 it was, not as an exception in this test.
         return TestClient(app, raise_server_exceptions=False)
 
@@ -452,7 +456,8 @@ class TestNoSecretCompareCanRaiseOverHttp:
         assert response.status_code == 200
 
     def test_a_non_ascii_csrf_token_is_a_403(self, client):
-        """Keyless, from an allowlisted Origin: the CSRF store compares it against the live token minted above."""
+        """A signed-in browser, from an allowlisted Origin: the CSRF store compares it against the live token minted above."""
+        assert client.post("/login", data={"api_key": self.REAL_KEY}, follow_redirects=False).status_code == 303
         response = client.post("/api/train/start", headers={"Origin": "http://localhost:8050", "X-CSRF-Token": b"\xa0"})
         assert response.status_code == 403
         assert response.json() == {"detail": "Invalid or missing CSRF token."}
