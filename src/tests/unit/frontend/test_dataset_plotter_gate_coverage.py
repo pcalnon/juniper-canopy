@@ -13,8 +13,10 @@ from unittest.mock import MagicMock, patch
 import plotly.graph_objects as go
 import pytest
 from dash import html
+from flask import Flask
 
 from frontend.components.dataset_plotter import DatasetPlotter
+from settings import get_settings
 
 
 class _StubApp:
@@ -112,6 +114,14 @@ class TestPopulateDatasetSelectorCallback:
             options, value = callbacks["populate_dataset_selector"](1)
         assert value == "spiral"
         assert any(o["value"] == "circles" for o in options)
+
+    def test_self_call_ignores_the_requests_host_and_scheme(self, callbacks):
+        """SEC-F37: the call carries the server's own credentials, so its address must not come from the request."""
+        resp = MagicMock(ok=True)
+        resp.json.return_value = {"generators": [{"name": "spiral"}]}
+        with Flask(__name__).test_request_context("/", base_url="https://other.invalid:9"), patch("requests.get", return_value=resp) as get:
+            callbacks["populate_dataset_selector"](1)
+        assert get.call_args.args[0] == f"http://127.0.0.1:{get_settings().server.port}/api/dataset/generators"
 
 
 class TestSequenceControlCallbacks:

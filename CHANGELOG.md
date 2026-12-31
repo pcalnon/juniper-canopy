@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **`GET /v1/health/ready` no longer returns a dependency's URL or an exception's text** (security audit finding SEC-F35). The route answers without authentication. Each dependency's `message` is now `reachable` or `probe failed; see the service log`, and a failed probe logs the name, the URL and the failure at WARNING. Each dependency's name, `status` and `latency_ms`, the overall status and the status codes are unchanged.
+- **The Dataset tab's generator list is fetched from canopy's own loopback address** (security audit finding SEC-F37), `http://127.0.0.1:<server port>`, as every other panel's self-calls are. The list now also loads when the published port differs from the server's own, as behind a port mapping. `SecurityConstants.CORS_LOCAL_ORIGIN`, which only that call used, is gone.
 
 ## [0.12.0] - 2026-12-30
 

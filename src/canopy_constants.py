@@ -781,9 +781,6 @@ class SecurityConstants:
     # ── Content-Length header name (lowercased per RFC 9110 § 6.6.1) ──
     HEADER_CONTENT_LENGTH: Final[str] = "content-length"
 
-    # ── Local CORS origin (Dash dev/preview) ──
-    CORS_LOCAL_ORIGIN: Final[str] = "http://127.0.0.1:8050"
-
 
 class BackendConstants:
     """Backend service adapter and resilience constants.
