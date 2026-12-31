@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The wheel and the sdist carry the dashboard's CSS and JavaScript** (`frontend/assets`). No earlier release did, so a dashboard installed with pip had no dark mode or button styles, no live WebSocket updates, no context menus or walkthrough, and did not return to `/login` when a session ended. The container image copies `src/` and always had them. `util/wheel_import_smoke.py`, which the publish workflow runs on the built wheel, now fails when one is missing.
+
 ## [0.13.0] - 2026-12-31
 
 ### Added
