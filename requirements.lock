@@ -81,7 +81,7 @@ juniper-logging==0.2.1
     #   juniper-observability
 juniper-model-core==0.3.2
     # via juniper-service-core
-juniper-observability==0.5.1
+juniper-observability==0.5.2
     # via juniper-canopy (pyproject.toml)
 juniper-service-core==0.8.2
     # via juniper-canopy (pyproject.toml)
@@ -144,6 +144,8 @@ pyyaml==6.0.5
     # via
     #   juniper-canopy (pyproject.toml)
     #   uvicorn
+redis==8.2.1
+    # via juniper-canopy (pyproject.toml)
 requests==2.34.2
     # via
     #   juniper-canopy (pyproject.toml)

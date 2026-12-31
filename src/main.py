@@ -3598,8 +3598,8 @@ async def get_redis_status():
     """
     from backend.redis_client import get_redis_client
 
-    client = get_redis_client()
-    return await asyncio.to_thread(client.get_status)
+    # The first call connects, so building the client belongs off the event loop too.
+    return await asyncio.to_thread(lambda: get_redis_client().get_status())
 
 
 @app.get("/api/v1/redis/metrics")
@@ -3615,8 +3615,8 @@ async def get_redis_metrics():
     """
     from backend.redis_client import get_redis_client
 
-    client = get_redis_client()
-    return await asyncio.to_thread(client.get_metrics)
+    # The first call connects, so building the client belongs off the event loop too.
+    return await asyncio.to_thread(lambda: get_redis_client().get_metrics())
 
 
 # ============================================================================

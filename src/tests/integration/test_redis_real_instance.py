@@ -4,7 +4,11 @@ Integration tests for Redis client against a real Redis instance (CAN-DEF-003).
 
 These tests require a running Redis server and are gated behind the
 REDIS_INTEGRATION_TEST=1 environment variable. Configure the Redis URL
-via REDIS_URL (default: redis://localhost:6379/0).
+via REDIS_URL (default: redis://localhost:6379/0). TestRedisRealTLS runs only for a
+rediss:// URL whose host is localhost, with REDIS_CA_FILE and REDIS_PASSWORD_FILE set.
+
+util/redis_integration_test.bash starts a plain and a TLS-only Redis in Docker and runs
+this file against each, as CI does.
 
 Run:
     REDIS_INTEGRATION_TEST=1 REDIS_URL=redis://localhost:6379/0 \
@@ -174,6 +178,53 @@ class TestRedisRealMetrics:
         """Metrics include keyspace section."""
         result = redis_client.get_metrics()
         assert "keyspace" in result["metrics"]
+
+
+@pytest.mark.skipif(not REDIS_URL.startswith("rediss://"), reason="REDIS_URL names a server without TLS")
+class TestRedisRealTLS:
+    """What a TLS-only server with a password must refuse."""
+
+    @pytest.fixture()
+    def status(self, monkeypatch):
+        """Connect with a changed environment and return the status."""
+        from settings import get_settings
+
+        def read(**env):
+            for name, value in env.items():
+                monkeypatch.setenv(name, str(value)) if value else monkeypatch.delenv(name)
+            from backend.redis_client import RedisClient
+
+            client = RedisClient(config_manager=_make_redis_config_manager())
+            try:
+                return client.get_status()
+            finally:
+                client.close()
+
+        monkeypatch.setenv("JUNIPER_CANOPY_DEMO_MODE", "false")
+        get_settings.cache_clear()
+        yield read
+        get_settings.cache_clear()
+
+    def test_control_connects(self, status):
+        assert status()["status"] == "UP"
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            pytest.param({"REDIS_CA_FILE": None}, id="no-ca"),
+            pytest.param({"REDIS_URL": REDIS_URL.replace("localhost", "127.0.0.1")}, id="name-not-in-certificate"),
+            pytest.param({"REDIS_URL": REDIS_URL.replace("rediss://", "redis://")}, id="plain-to-tls-port"),
+        ],
+    )
+    def test_refused(self, status, env):
+        result = status(**env)
+        assert (result["status"], result["details"]["last_error"]) == ("DOWN", "ConnectionError")
+
+    def test_wrong_password_is_refused(self, status, tmp_path):
+        wrong = tmp_path / "wrong"
+        wrong.write_text("wrong")
+        result = status(REDIS_PASSWORD_FILE=wrong)
+        assert (result["status"], result["details"]["last_error"]) == ("DOWN", "AuthenticationError")
 
 
 class TestRedisRealLifecycle:

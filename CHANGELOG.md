@@ -9,9 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Step 1 of juniper-ml's `notes/JUNIPER_2026-12-31_JUNIPER-CANOPY_REDIS-CONNECTION-DESIGN.md`: canopy can reach a Redis server that wants TLS and a password, and the **Redis** tab tells the truth about it.
+
+### Added
+
+- **`REDIS_PASSWORD_FILE` (or `REDIS_PASSWORD`) and `REDIS_CA_FILE`.** The password is used when `REDIS_URL` has none; an empty file means no password. The CA certificate is used for `rediss://`.
+- **`util/redis_integration_test.bash`** runs the real-server tests against a plain and a TLS-only Redis. CI runs it, so those tests no longer always skip.
+
+### Changed
+
+- **`redis` is a required dependency** (`>=8.2,<9`). The image did not have it, so its Redis tab always read `DISABLED`. With no server at `REDIS_URL` (default `redis://localhost:6379/0`) the tab now reads `DOWN` and the log has one warning. `CASCOR_BACKEND_CACHE_ENABLED=false` turns the client off.
+- **An unreachable server reads `DOWN` within about a second.** The connect and reply limits are 0.5 s, were 5 s; the tab gives up after 2 s, so it reported its own timeout.
+- **`GET /api/v1/redis/status` returns `latency_ms`, how long the ping took**, in place of `last_ping_ms`, the time since the last ping. The tab read `latency_ms`, so its latency tile was always empty.
+- "Redis connection established" is logged only after the server answers, and a failure once, when it starts or changes.
+
 ### Fixed
 
 - **The wheel and the sdist carry the dashboard's CSS and JavaScript** (`frontend/assets`). No earlier release did, so a dashboard installed with pip had no dark mode or button styles, no live WebSocket updates, no context menus or walkthrough, and did not return to `/login` when a session ended. The container image copies `src/` and always had them. `util/wheel_import_smoke.py`, which the publish workflow runs on the built wheel, now fails when one is missing.
+- **`rediss://` connects over TLS.** The scheme and the user name were dropped, so canopy spoke plain text to a server configured for TLS.
+- The keyspace tile reads `--`, not "0 keys", while the server is down.
+- `docs/redis/REDIS_INTEGRATION_QUICK_START.md`, `docs/redis/REDIS_INTEGRATION_MANUAL.md` and `docs/redis/REDIS_INTEGRATION_REFERENCE.md` describe the client that exists. They described a cache manager and `CASCOR_CACHE_*` variables that were never built.
+
+### Security
+
+- **Certificate checks cannot be turned off**: a `REDIS_URL` that tries is refused, as is any scheme but `redis://` and `rediss://`. A refusal never quotes the URL, which can hold the password.
+- The Redis routes return the type of an exception, not its text, which can name hosts and paths.
 
 ## [0.13.0] - 2026-12-31
 

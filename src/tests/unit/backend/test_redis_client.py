@@ -15,7 +15,9 @@ Tests cover:
 """
 
 import os
+import socket
 import sys
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
@@ -63,7 +65,9 @@ def reset_redis_singleton():
 
 @pytest.fixture(autouse=True)
 def ensure_demo_mode_off(monkeypatch):
-    """Ensure demo mode is off for most tests."""
+    """Ensure demo mode is off for most tests, and no Redis variable leaks in from the shell."""
+    for name in ("REDIS_URL", "REDIS_PASSWORD", "REDIS_PASSWORD_FILE", "REDIS_CA_FILE"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("JUNIPER_CANOPY_DEMO_MODE", raising=False)
     monkeypatch.delenv("CASCOR_DEMO_MODE", raising=False)
 
@@ -529,6 +533,141 @@ class TestConfigParsing:
 
 
 @pytest.mark.unit
+class TestConnectionOptions:
+    """What the connection pool is built with, for each way of naming the server."""
+
+    @pytest.fixture
+    def options(self, enabled_redis_config, monkeypatch):
+        """Build a client for the given environment; return the pool's arguments and the client."""
+
+        def build(**env):
+            for name, value in env.items():
+                monkeypatch.setenv(name, str(value))
+            mock_redis = MagicMock()
+            with patch("backend.redis_client.redis", mock_redis):
+                from backend.redis_client import RedisClient
+
+                client = RedisClient(enabled_redis_config)
+            call = mock_redis.ConnectionPool.call_args
+            return (call.kwargs if call else None), client
+
+        return build
+
+    def test_rediss_url_keeps_tls_user_and_password(self, options):
+        """The old parser dropped the scheme and the user, so a rediss:// URL connected without TLS."""
+        from redis.connection import SSLConnection
+
+        kwargs, _ = options(REDIS_URL="rediss://canopy:p%40w@cache.example:6380/2", REDIS_CA_FILE="/ca.pem")
+        expected = {"connection_class": SSLConnection, "username": "canopy", "password": "p@w", "host": "cache.example", "port": 6380, "db": 2, "ssl_ca_certs": "/ca.pem"}
+        assert {name: kwargs.get(name) for name in expected} == expected
+
+    def test_ca_file_is_not_passed_to_a_plain_connection(self, options):
+        """redis-py raises TypeError for a TLS argument on a plain connection."""
+        kwargs, _ = options(REDIS_URL="redis://h:1/0", REDIS_CA_FILE="/ca.pem")
+        assert "ssl_ca_certs" not in kwargs
+
+    def test_password_file_fills_in_only_a_url_without_one(self, options, tmp_path):
+        secret = tmp_path / "redis_password"
+        secret.write_text("from-file\n")
+        assert options(REDIS_URL="redis://h:1/0", REDIS_PASSWORD_FILE=secret)[0]["password"] == "from-file"
+        assert options(REDIS_URL="redis://:from-url@h:1/0", REDIS_PASSWORD_FILE=secret)[0]["password"] == "from-url"
+
+    def test_an_empty_password_file_means_no_password(self, options, tmp_path):
+        """juniper-deploy writes an empty placeholder when it has no secret."""
+        secret = tmp_path / "redis_password"
+        secret.write_text("")
+        assert "password" not in options(REDIS_URL="redis://h:1/0", REDIS_PASSWORD_FILE=secret)[0]
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "rediss://h:1/0?ssl_cert_reqs=none",
+            "rediss://h:1/0?ssl_cert_reqs=optional",
+            "rediss://h:1/0?ssl_check_hostname=false",
+            "http://:s3cret@h:1/0",
+            "unix:///s3cret.sock",
+            "redis://:s3cret/x@h:1/0",
+        ],
+    )
+    def test_a_refused_url_never_connects_and_is_not_quoted(self, options, url, caplog):
+        kwargs, client = options(REDIS_URL=url)
+        assert kwargs is None
+        status = client.get_status()
+        assert status["status"] == "UNAVAILABLE"
+        assert "REDIS_URL" in status["message"]
+        assert "s3cret" not in str(status) + str(client.get_metrics()) + caplog.text
+
+
+@pytest.mark.unit
+class TestConnectionLog:
+    def test_connected_is_logged_only_after_a_ping_and_failures_once(self, enabled_redis_config, caplog):
+        """A dead server used to log "connection established"; the tab polls every few seconds."""
+        caplog.set_level("INFO", logger="backend.redis_client")
+        mock_redis = MagicMock()
+        ping = mock_redis.Redis.return_value.ping
+        ping.side_effect = ConnectionError("Connection refused")
+        with patch("backend.redis_client.redis", mock_redis):
+            from backend.redis_client import RedisClient
+
+            client = RedisClient(enabled_redis_config)
+            client.get_status()
+            assert "established" not in caplog.text
+            assert caplog.text.count("Connection refused") == 1
+            ping.side_effect = None
+            assert client.get_status()["status"] == "UP"
+            client.get_status()
+            assert caplog.text.count("established") == 1
+
+
+@pytest.mark.unit
+class TestRedisTabContract:
+    """The Redis tab, fed by the real client's responses."""
+
+    @staticmethod
+    def _tab(client):
+        """Run the tab's refresh; return the badge, latency and keyspace."""
+        from frontend.components.redis_panel import RedisPanel
+
+        def get(url, **_):
+            body = client.get_status() if url.endswith("/status") else client.get_metrics()
+            return MagicMock(status_code=200, json=lambda: body)
+
+        app = MagicMock()
+        app.callback = lambda *_, **__: lambda f: f
+        panel = RedisPanel({})
+        panel.register_callbacks(app)
+        with patch("frontend.components.redis_panel.requests.get", side_effect=get):
+            fields = panel._cb_update_redis_panel(1)
+        return fields[0], fields[8], fields[12]
+
+    def test_latency_is_the_time_the_ping_took(self, enabled_redis_config):
+        """The API sent the time since the last ping, under a name the tab did not read."""
+        mock_redis = MagicMock()
+        mock_redis.Redis.return_value.ping.side_effect = lambda: time.sleep(0.05)
+        mock_redis.Redis.return_value.info.return_value = {}
+        with patch("backend.redis_client.redis", mock_redis):
+            from backend.redis_client import RedisClient
+
+            badge, latency, keyspace = self._tab(RedisClient(enabled_redis_config))
+        assert badge == "UP"
+        assert float(latency) >= 50
+        assert keyspace == "0 keys"
+
+    def test_a_silent_server_reads_down_before_the_tab_gives_up(self, enabled_redis_config, monkeypatch):
+        """The server accepts connections and never answers."""
+        from backend.redis_client import RedisClient
+        from frontend.components.redis_panel import DEFAULT_API_TIMEOUT
+
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            monkeypatch.setenv("REDIS_URL", f"redis://127.0.0.1:{server.getsockname()[1]}/0")
+            started = time.monotonic()
+            client = RedisClient(enabled_redis_config)
+            client.get_status()
+            assert time.monotonic() - started < DEFAULT_API_TIMEOUT
+            assert self._tab(client) == ("DOWN", "--", "--")
+
+
+@pytest.mark.unit
 class TestStatusConstants:
     """Test status constant values."""
 
@@ -587,7 +726,7 @@ class TestPingErrorHandling:
         result = client._ping()
         assert result is False
         assert client._last_ping_success is False
-        assert "timed out" in client._last_error
+        assert client._last_error == "RedisTimeoutError"
 
     def test_ping_handles_connection_error(self, enabled_redis_config):
         """_ping() handles RedisConnectionError and returns False."""
@@ -642,7 +781,9 @@ class TestGetStatusInfoRetrievalError:
         assert status["mode"] == "LIVE"
         assert "limited info" in status["message"]
         assert "info_error" in status["details"]
-        assert "INFO command failed" in status["details"]["info_error"]
+        # The type only: the text can name hosts and paths, and any caller can read this.
+        assert status["details"]["info_error"] == "Exception"
+        assert "INFO command failed" not in str(status)
 
     def test_get_status_with_full_info_success(self, enabled_redis_config):
         """
@@ -825,6 +966,7 @@ class TestGetMetricsLivePath:
         assert metrics["status"] == "DOWN"
         assert metrics["mode"] == "LIVE"
         assert "Failed to retrieve" in metrics["message"]
+        assert "Redis connection lost" not in str(metrics)
         assert metrics["metrics"] is None
 
 

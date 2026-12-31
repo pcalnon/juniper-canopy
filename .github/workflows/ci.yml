@@ -455,6 +455,9 @@ jobs:
             --maxfail=3 \
             --junitxml=reports/junit/junit-integration.xml
 
+      - name: Run Redis Integration Tests (plain and TLS-only servers)
+        run: bash util/redis_integration_test.bash
+
       - name: Upload Integration Test Results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()

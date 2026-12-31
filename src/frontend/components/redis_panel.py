@@ -434,7 +434,7 @@ class RedisPanel(BaseComponent):
                     metrics = metrics_data.get("metrics", {}) or {}
                     memory_data = metrics.get("memory", {})
                     stats_data = metrics.get("stats", {})
-                    keyspace_data = metrics.get("keyspace", {})
+                    keyspace_data = metrics.get("keyspace")
                     memory = self._format_memory(memory_data.get("used_memory_bytes"))
                     ops_sec = str(stats_data.get("instantaneous_ops_per_sec", "--"))
                     hit_rate = self._format_hit_rate(stats_data.get("hit_rate_percent"))

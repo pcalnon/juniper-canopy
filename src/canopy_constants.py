@@ -901,14 +901,16 @@ class BackendConstants:
     CASCOR_CLIENT_RETRIES: Final[int] = 0
 
     # ── Redis client timeouts (seconds) ──
-    REDIS_SOCKET_TIMEOUT: Final[float] = 5.0
-    REDIS_CONNECT_TIMEOUT: Final[float] = 5.0
+    # The first status call pings twice, and the Redis tab gives up after 2 s. With longer
+    # timeouts the tab reports its own timeout instead of saying that Redis is DOWN.
+    REDIS_SOCKET_TIMEOUT: Final[float] = 0.5
+    REDIS_CONNECT_TIMEOUT: Final[float] = 0.5
     REDIS_DEFAULT_HOST: Final[str] = "localhost"
     REDIS_DEFAULT_PORT: Final[int] = 6379
     REDIS_DEFAULT_DB: Final[int] = 0
-    REDIS_DEFAULT_TTL_SECONDS: Final[int] = 3600
-    REDIS_DEFAULT_MAX_MEMORY_MB: Final[int] = 100
     REDIS_URL_ENV_VAR: Final[str] = "REDIS_URL"
+    REDIS_PASSWORD_ENV_VAR: Final[str] = "REDIS_PASSWORD"  # or REDIS_PASSWORD_FILE  # nosec B105
+    REDIS_CA_FILE_ENV_VAR: Final[str] = "REDIS_CA_FILE"
 
     # ── Cassandra client ──
     CASSANDRA_CONNECT_TIMEOUT: Final[int] = 10
