@@ -28,7 +28,7 @@ Demo mode writes none. Each key expires `JUNIPER_CANOPY_CSRF_TOKEN_TTL_SECONDS` 
 
 | Key | Value |
 |-----|-------|
-| `canopy:session:<SHA-256 of the session id>` | An HMAC of the API key the user signed in with |
+| `canopy:session:<SHA-256 of the session id>` | A scrypt hash of the API key the user signed in with, salted with the session signing key |
 | `canopy:csrf:<SHA-256 of the token>` | `1` |
 
 ## Statuses

@@ -59,6 +59,12 @@ def _compare_bytes(text: str) -> bytes:
     return text.encode("utf-8", "surrogatepass")
 
 
+@lru_cache(maxsize=1)
+def _fingerprint(api_keys: frozenset[str], secret: str) -> str:
+    """Slow on purpose, so that a copy of Redis does not help to guess a weak key; cached, so once per process."""
+    return hashlib.scrypt(b"\n".join(map(_compare_bytes, sorted(api_keys))), salt=_compare_bytes(secret), n=2**14, r=8, p=1).hex()
+
+
 class APIKeyAuth:
     """API key authentication handler.
 
@@ -146,8 +152,8 @@ class APIKeyAuth:
         return matched
 
     def fingerprint(self, secret: str) -> str:
-        """An HMAC of the configured key, which changes when the key does and does not reveal it."""
-        return hmac.new(_compare_bytes(secret), b"\n".join(map(_compare_bytes, sorted(self._api_keys))), hashlib.sha256).hexdigest()
+        """A hash of the configured key, which changes when the key does. ``secret`` salts it."""
+        return _fingerprint(frozenset(self._api_keys), secret)
 
     async def __call__(self, request: Request) -> str | None:
         """FastAPI dependency for API key validation.

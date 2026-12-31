@@ -20,7 +20,7 @@ export JUNIPER_CANOPY_SESSION_SECRET_KEY_FILE=/run/secrets/canopy_session_key
 ```
 
 - **A rotated API key still ends every sign-in**, at the restart that picks it up.
-- **Redis never holds a token**, only its SHA-256, and for a sign-in an HMAC of the API key. Entries expire after
+- **Redis never holds a token**, only its SHA-256, and for a sign-in a scrypt hash of the API key. Entries expire after
   `JUNIPER_CANOPY_CSRF_TOKEN_TTL_SECONDS` (default 3600) without use.
 - **Canopy keeps every token in memory too**, so an outage changes nothing until canopy restarts. After a failure it
   leaves Redis alone for 5 seconds.

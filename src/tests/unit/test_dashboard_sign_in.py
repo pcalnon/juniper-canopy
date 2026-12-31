@@ -148,7 +148,7 @@ def test_sign_out_closes_the_sessions_own_sockets(browser):
                 pass
         browser.post("/logout")
         with pytest.raises(WebSocketDisconnect) as closed:
-            while True:
+            for _ in range(1000):  # what was already on its way comes first
                 ws.receive_text()
         assert closed.value.code == 4001
         assert len(websocket_manager.active_connections) == 1
