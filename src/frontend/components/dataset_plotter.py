@@ -43,8 +43,9 @@ from dash import dcc, html
 from dash.dependencies import Input, Output, State
 from plotly.subplots import make_subplots
 
-from canopy_constants import DashboardConstants, SecurityConstants
+from canopy_constants import DashboardConstants
 from frontend.internal_api import internal_api_headers
+from settings import get_settings
 
 from ..base_component import BaseComponent, create_empty_plot
 
@@ -69,6 +70,9 @@ class DatasetPlotter(BaseComponent):
             component_id: Unique identifier for this component
         """
         super().__init__(config, component_id)
+
+        # Self-calls carry the server's key, so their target is fixed here, never taken from a request.
+        self._api_base_url = f"http://127.0.0.1:{get_settings().server.port}"
 
         # Configuration
         self.default_colors = ["#3498db", "#e74c3c", "#2ecc71", "#f39c12", "#9b59b6"]
@@ -565,17 +569,10 @@ class DatasetPlotter(BaseComponent):
             """Fetch available dataset generators and populate the dropdown."""
             import requests as _requests
 
-            try:
-                from flask import request as _flask_request
-
-                origin = f"{_flask_request.scheme}://{_flask_request.host}"
-            except RuntimeError:
-                origin = SecurityConstants.CORS_LOCAL_ORIGIN
-
             options = []
             current_value = None
             try:
-                resp = _requests.get(f"{origin}/api/dataset/generators", timeout=DashboardConstants.DASHBOARD_GET_TIMEOUT, headers=internal_api_headers())
+                resp = _requests.get(f"{self._api_base_url}/api/dataset/generators", timeout=DashboardConstants.DASHBOARD_GET_TIMEOUT, headers=internal_api_headers())
                 if resp.ok:
                     data = resp.json()
                     generators = data.get("generators", [])

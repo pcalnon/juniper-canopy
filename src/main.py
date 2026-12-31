@@ -610,7 +610,7 @@ if settings.cors_origins:
     )
 
 # Security headers (outermost — runs on every response)
-from middleware import CallerBudgetMiddleware, RequestBodyLimitMiddleware, SecurityHeadersMiddleware, SecurityMiddleware
+from middleware import CallerBudgetMiddleware, HostCheckMiddleware, RequestBodyLimitMiddleware, SecurityHeadersMiddleware, SecurityMiddleware
 from security import browser_origin_allowed, get_rate_limiter, require_browser_control_auth
 
 app.add_middleware(RequestBodyLimitMiddleware)
@@ -661,6 +661,8 @@ if settings.metrics_enabled:
     # allowlist is the only gate, so ``settings.metrics_trusted_ips``
     # is the source of truth.
     app.mount("/metrics", MetricsAuthMiddleware(get_prometheus_app(), settings.metrics_trusted_ips))
+# Wraps every route and mount above, WebSockets included; only the request id is assigned before it.
+app.add_middleware(HostCheckMiddleware, allowed_hosts=settings.allowed_hosts, allowed_origins=settings.websocket.allowed_origins)
 app.add_middleware(RequestIdMiddleware)
 
 

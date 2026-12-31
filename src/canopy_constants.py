@@ -777,12 +777,10 @@ class SecurityConstants:
     HTTP_BAD_REQUEST: Final[int] = 400
     ERROR_BODY_TOO_LARGE: Final[str] = "Request body too large"
     ERROR_INVALID_CONTENT_LENGTH: Final[str] = "Invalid Content-Length header"
+    ERROR_HOST_NOT_ALLOWED: Final[str] = "Host not allowed. Name it in JUNIPER_CANOPY_ALLOWED_HOSTS if canopy is served under it."
 
     # ── Content-Length header name (lowercased per RFC 9110 § 6.6.1) ──
     HEADER_CONTENT_LENGTH: Final[str] = "content-length"
-
-    # ── Local CORS origin (Dash dev/preview) ──
-    CORS_LOCAL_ORIGIN: Final[str] = "http://127.0.0.1:8050"
 
 
 class BackendConstants:

@@ -5,12 +5,16 @@ WebSocket upgrade requests are not intercepted by BaseHTTPMiddleware,
 so /ws/* paths are inherently exempt.
 """
 
+import ipaddress
+import re
+from collections.abc import Iterable
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from canopy_constants import BackendConstants, SecurityConstants
 from security import APIKeyAuth, RateLimiter
@@ -181,6 +185,56 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         if path in KEY_EXEMPT_PATHS:
             return True
         return any(path.startswith(prefix) for prefix in KEY_EXEMPT_PATH_PREFIXES)
+
+
+_HOST_HEADER = re.compile(r"(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(:\d+)?", re.IGNORECASE)
+
+
+class HostCheckMiddleware:
+    """Refuse a request whose ``Host`` is a domain name canopy is not served under.
+
+    A web page can point its own domain at canopy's address (DNS rebinding); the browser
+    then treats canopy as that page's origin, but still sends the page's domain as
+    ``Host``. So these are accepted:
+
+    * an IP address, which no domain can impersonate (Kubernetes probes and Prometheus's
+      pod discovery use one);
+    * a name without a dot (``localhost``, a compose service name), which public DNS does
+      not serve;
+    * a configured name: ``Settings.allowed_hosts``, and the host of every
+      ``websocket.allowed_origins`` entry, which already names canopy's own addresses.
+
+    Starlette's ``TrustedHostMiddleware`` cannot express the first two, and does not parse
+    a bracketed IPv6 host. Pure ASGI, so it covers WebSocket upgrades too.
+    """
+
+    def __init__(self, app: ASGIApp, allowed_hosts: Iterable[str] = (), allowed_origins: Iterable[str] = ()) -> None:
+        self.app = app
+        origin_hosts = (urlsplit(origin).hostname for origin in allowed_origins)
+        self._allowed = {name.lower() for name in (*allowed_hosts, *origin_hosts) if name}
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            hosts = [value.decode("latin-1") for name, value in scope["headers"] if name == b"host"]
+            if not hosts or not all(self._is_allowed(host) for host in hosts):
+                await JSONResponse(status_code=SecurityConstants.HTTP_BAD_REQUEST, content={"detail": SecurityConstants.ERROR_HOST_NOT_ALLOWED})(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+    def _is_allowed(self, host: str) -> bool:
+        match = _HOST_HEADER.fullmatch(host)
+        if match is None:
+            return False
+        name = match[1].lower()
+        if "." not in name and not name.startswith("["):
+            return True
+        if name in self._allowed:
+            return True
+        try:
+            ipaddress.ip_address(name.strip("[]"))
+        except ValueError:
+            return False
+        return True
 
 
 class CallerBudgetMiddleware:

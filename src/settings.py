@@ -317,6 +317,11 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: list[str] = []
 
+    # Domain names canopy is served under, beyond those in ``websocket.allowed_origins``
+    # (JSON list, e.g. ``["canopy.example.com"]``). ``middleware.HostCheckMiddleware`` refuses
+    # any other dotted name in ``Host``; IP addresses and single-label names always pass.
+    allowed_hosts: list[str] = []
+
     # Rate limiting
     rate_limit_enabled: bool = False
     rate_limit_requests_per_minute: int = 60
