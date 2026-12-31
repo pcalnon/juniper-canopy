@@ -345,6 +345,8 @@ async def _connect_shared_tokens() -> Optional[shared_tokens.RedisTokens]:
     from backend.redis_client import get_redis_client
     from security import configured_session_key
 
+    if settings.demo_mode:  # it simulates Redis
+        return None
     client = (await asyncio.to_thread(get_redis_client)).async_client()
     if client is None:
         return None
