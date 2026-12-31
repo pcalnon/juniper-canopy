@@ -219,6 +219,35 @@ class TestACheckoutImportIsNotAPass:
         assert "import smoke test OK: 3 modules imported from the installed wheel" in capsys.readouterr().out
 
 
+class TestTheWheelCarriesTheDashboardAssets:
+    """No release through 0.13.0 shipped ``frontend/assets``, and Dash serves an absent folder without a word."""
+
+    def _smoke_an_install(self, tmp_path, monkeypatch, assets):
+        frontend = tmp_path / "site-packages" / "frontend"
+        (frontend / "assets").mkdir(parents=True)
+        for name in assets:
+            (frontend / "assets" / name).write_text("", encoding="utf-8")
+        module = types.ModuleType("frontend.dashboard_manager")
+        module.__file__ = str(frontend / "dashboard_manager.py")
+        smoke = _load()
+        monkeypatch.setattr(smoke, "MODULES", ("frontend.dashboard_manager",))
+        monkeypatch.setattr(smoke, "importlib", types.SimpleNamespace(import_module=lambda name: module))
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["wheel_import_smoke.py"])
+        return smoke.main()
+
+    def test_an_install_missing_one_asset_fails_and_names_it(self, tmp_path, monkeypatch, capsys):
+        names = {path.name for path in (REPO / "src" / "frontend" / "assets").iterdir()}
+        assert self._smoke_an_install(tmp_path, monkeypatch, names - {"session_expired.js"}) == 1
+        err = capsys.readouterr().err
+        assert "missing asset: frontend/assets/session_expired.js" in err
+        assert "controls.css" not in err
+
+    def test_an_install_with_every_asset_passes(self, tmp_path, monkeypatch):
+        names = {path.name for path in (REPO / "src" / "frontend" / "assets").iterdir()}
+        assert self._smoke_an_install(tmp_path, monkeypatch, names) == 0
+
+
 class TestPublishRunsTheSmokeAgainstTheWheel:
     def test_the_build_job_changes_directory_before_the_wheel_interpreter_runs_the_script(self):
         text = WORKFLOW.read_text(encoding="utf-8")

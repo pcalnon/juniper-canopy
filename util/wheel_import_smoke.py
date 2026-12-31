@@ -7,7 +7,7 @@
 # Version     : 0.1.0
 # License     : MIT License
 # ---------------------------------------------------------------------------
-"""Prove a built wheel carries every module it imports, before it is published.
+"""Prove a built wheel carries every module it imports and the dashboard's assets, before it is published.
 
 Releases 0.5.0 through 0.8.0 each published a wheel whose dashboard could not be
 imported (canopy#631): ``frontend/dashboard_manager.py`` opens with
@@ -30,6 +30,10 @@ And the container never noticed, because ``Dockerfile`` copies ``src/`` in and s
 site-packages entirely. The deployed image was healthy the whole time; only the artifact
 on PyPI was broken.
 
+Every release through 0.13.0 also lacked ``frontend/assets``, the dashboard's CSS and
+JavaScript. Dash serves whatever is in that folder and says nothing when it is absent, so
+the installed files are compared with the checkout's.
+
 **Run this from a directory that is not the repository root.** ``juniper_canopy/`` sits at
 the repo root, so a run from there imports it out of the checkout and the wheel is never
 exercised. The workflow does the ``cd``; this module also refuses if it detects it.
@@ -40,7 +44,7 @@ Usage:
     mkdir -p "$TMP/cwd" && cd "$TMP/cwd"
     "$TMP/smoke/bin/python" /abs/path/to/util/wheel_import_smoke.py
 
-Exit 0 = every module imported. Exit 1 = a module the wheel should carry is missing.
+Exit 0 = every module imported and every asset is there. Exit 1 = the wheel lacks one.
 """
 
 from __future__ import annotations
@@ -94,6 +98,18 @@ MODULES: tuple[str, ...] = (
 )
 
 
+# The assets the wheel must carry: this script runs from the checkout the wheel was built from.
+SOURCE_ASSETS = Path(__file__).resolve().parents[1] / "src" / "frontend" / "assets"
+
+
+def missing_assets(installed_frontend: Path) -> list[str]:
+    """The checkout's dashboard assets that ``installed_frontend`` lacks."""
+    expected = [path.relative_to(SOURCE_ASSETS) for path in sorted(SOURCE_ASSETS.rglob("*")) if path.is_file()]
+    if not expected:
+        return [f"no assets found in {SOURCE_ASSETS}"]
+    return [f"frontend/assets/{name}" for name in expected if not (installed_frontend / "assets" / name).is_file()]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -124,13 +140,15 @@ def main() -> int:
         origin = getattr(module, "__file__", None) or "<namespace>"
         if origin != "<namespace>" and "site-packages" not in origin:
             failures.append(f"{name}: resolved from {origin}, not from the installed wheel")
+        elif name == "frontend.dashboard_manager":
+            failures.extend(f"missing asset: {asset}" for asset in missing_assets(Path(origin).parent))
 
     if failures:
         print("IMPORT SMOKE TEST FAILED -- the wheel does not carry what it imports:", file=sys.stderr)
         for line in failures:
             print(f"  {line}", file=sys.stderr)
         print(
-            "\nIf a module was added under src/ as a top-level file, add it to [tool.setuptools]\npy-modules in pyproject.toml and to MODULES here.",
+            "\nIf a module was added under src/ as a top-level file, add it to [tool.setuptools]\npy-modules in pyproject.toml and to MODULES here. A missing asset belongs in\n[tool.setuptools.package-data].",
             file=sys.stderr,
         )
         return 1
