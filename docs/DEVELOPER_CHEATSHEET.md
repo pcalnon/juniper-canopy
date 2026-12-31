@@ -382,7 +382,7 @@ Coverage includes:
 | Integration   | Purpose                                | Configuration                  | Component                                    |
 |---------------|----------------------------------------|--------------------------------|----------------------------------------------|
 | **Cassandra** | Time-series metrics storage (planned)  | Not in `app_config.yaml`       | `src/frontend/components/cassandra_panel.py` |
-| **Redis**     | Server health in the Redis tab         | `REDIS_URL`                    | `src/frontend/components/redis_panel.py`     |
+| **Redis**     | Sign-ins, CSRF tokens; the Redis tab   | `REDIS_URL`                    | `src/frontend/components/redis_panel.py`     |
 
 > See: [Cassandra Reference](cassandra/CASSANDRA_INTEGRATION_REFERENCE.md) | [Redis Reference](redis/REDIS_INTEGRATION_REFERENCE.md)
 

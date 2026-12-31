@@ -15,6 +15,7 @@ Run:
         pytest tests/integration/test_redis_real_instance.py -v
 """
 
+import asyncio
 import os
 import sys
 from pathlib import Path
@@ -225,6 +226,34 @@ class TestRedisRealTLS:
         wrong.write_text("wrong")
         result = status(REDIS_PASSWORD_FILE=wrong)
         assert (result["status"], result["details"]["last_error"]) == ("DOWN", "AuthenticationError")
+
+
+class TestRedisRealTokens:
+    """Sign-ins and CSRF tokens (``shared_tokens``) on a real server."""
+
+    def test_a_token_outlives_a_restart_until_it_is_revoked_or_expires(self, redis_client, monkeypatch):
+        import shared_tokens
+        from csrf import CsrfTokenStore
+
+        async def scenario():
+            tokens = shared_tokens.RedisTokens(redis_client.async_client(), ttl_seconds=2)
+            monkeypatch.setattr(shared_tokens, "_redis", tokens)
+            token = await shared_tokens.mint("test", CsrfTokenStore(), "value")
+            assert not await shared_tokens.validate("test", CsrfTokenStore(), token, "another value")
+            await asyncio.sleep(1.2)
+            assert await shared_tokens.validate("test", CsrfTokenStore(), token, "value")
+            await asyncio.sleep(1.2)  # past the first expiry, which the last validation moved
+            restarted = CsrfTokenStore()
+            assert await shared_tokens.validate("test", restarted, token, "value")
+            await shared_tokens.revoke("test", restarted, token)
+            assert redis_client._client.get(shared_tokens._key("test", token)) is None
+
+            expiring = await shared_tokens.mint("test", CsrfTokenStore())
+            await asyncio.sleep(2.2)
+            assert not await shared_tokens.validate("test", CsrfTokenStore(), expiring)
+            await tokens.close()
+
+        asyncio.run(scenario())
 
 
 class TestRedisRealLifecycle:

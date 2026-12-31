@@ -731,7 +731,7 @@ class SecurityConstants:
     # matches only the training-control routes, never a future ``/api/train…``
     # sibling. See JUNIPER_CANOPY_TRAINING-CONTROL-AUTH_DESIGN_2026-06-30.md §8.1.
     KEY_EXEMPT_PATH_PREFIXES: Final[tuple[str, ...]] = ("/api/train/",)
-    KEY_EXEMPT_PATHS: Final[frozenset[str]] = frozenset({"/api/csrf", "/login"})
+    KEY_EXEMPT_PATHS: Final[frozenset[str]] = frozenset({"/api/csrf", "/login", "/logout"})
 
     # ── Dashboard sign-in (SEC-F38) ──
     # The Dash app acts with the server's key, so with a key configured everything under
@@ -739,6 +739,7 @@ class SecurityConstants:
     # EXEMPT_PATH_PREFIXES, which now only spares its polling the rate limiter.
     DASHBOARD_PATH: Final[str] = "/dashboard"
     SIGN_IN_PATH: Final[str] = "/login"
+    SIGN_OUT_PATH: Final[str] = "/logout"
 
     # ── Default Content-Security-Policy ──
     # - Dash requires 'unsafe-inline' for styles and scripts.
@@ -905,6 +906,7 @@ class BackendConstants:
     # timeouts the tab reports its own timeout instead of saying that Redis is DOWN.
     REDIS_SOCKET_TIMEOUT: Final[float] = 0.5
     REDIS_CONNECT_TIMEOUT: Final[float] = 0.5
+    REDIS_PAUSE_SECONDS: Final[float] = 5.0  # shared_tokens: how long a failure keeps requests off Redis
     REDIS_DEFAULT_HOST: Final[str] = "localhost"
     REDIS_DEFAULT_PORT: Final[int] = 6379
     REDIS_DEFAULT_DB: Final[int] = 0

@@ -15,11 +15,21 @@ Canopy reads these from the process environment, not from `.env`.
 | `REDIS_PASSWORD` | unset | The password itself. Used when the URL has none and no password file exists |
 | `REDIS_CA_FILE` | the system's CAs | The CA certificate that signed a `rediss://` server's certificate. Ignored, with a warning, for `redis://` |
 | `CASCOR_BACKEND_CACHE_ENABLED` | `true` | `false` turns the client off |
+| `JUNIPER_CANOPY_SESSION_SECRET_KEY_FILE` (or `JUNIPER_CANOPY_SESSION_SECRET_KEY`) | a new key at each start | Signs the session cookie. Sign-ins outlive a restart only when it is fixed |
 
 In `conf/app_config.yaml` the client reads `backend.cache.enabled`, `type` (it connects only for `redis`) and
 `redis_url`. It does not read `ttl_seconds` or `max_memory_mb`.
 
 Connecting and each reply have a 0.5 s limit (`BackendConstants.REDIS_CONNECT_TIMEOUT` and `REDIS_SOCKET_TIMEOUT`).
+
+## Keys
+
+Demo mode writes none. Each key expires `JUNIPER_CANOPY_CSRF_TOKEN_TTL_SECONDS` after its last use.
+
+| Key | Value |
+|-----|-------|
+| `canopy:session:<SHA-256 of the session id>` | A scrypt hash of the API key the user signed in with, salted with the session signing key |
+| `canopy:csrf:<SHA-256 of the token>` | `1` |
 
 ## Statuses
 
@@ -74,7 +84,8 @@ Adds `metrics`, which is `null` unless the status is `UP`:
 | File | Role |
 |------|------|
 | `src/backend/redis_client.py` | The client |
+| `src/shared_tokens.py` | Sign-ins and CSRF tokens, in memory and in Redis |
 | `src/frontend/components/redis_panel.py` | The **Redis** tab |
-| `src/tests/unit/backend/test_redis_client.py` | Unit tests |
+| `src/tests/unit/backend/test_redis_client.py`, `src/tests/unit/test_shared_tokens.py` | Unit tests |
 | `src/tests/integration/test_redis_real_instance.py` | Tests against a real server |
 | `util/redis_integration_test.bash` | Runs those against a plain and a TLS-only server |

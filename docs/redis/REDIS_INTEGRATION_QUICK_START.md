@@ -4,8 +4,8 @@ Connect canopy to a Redis server and read its state in the **Redis** tab.
 
 **Last Updated:** December 31, 2026
 
-Redis is optional. Canopy reads the server's health and statistics and stores nothing in it. Without a server the tab
-reads **DOWN** and the rest of the dashboard works.
+Redis is optional. Canopy keeps dashboard sign-ins and CSRF tokens in it, so both outlive a canopy restart, and reads the
+server's health for the tab. Without a server the tab reads **DOWN** and the rest of the dashboard works.
 
 ## 1. Start a server
 
@@ -40,5 +40,5 @@ curl -s http://localhost:8050/api/v1/redis/status
 
 ## Next
 
-- [REDIS_INTEGRATION_MANUAL.md](REDIS_INTEGRATION_MANUAL.md): passwords, TLS, turning Redis off, troubleshooting
+- [REDIS_INTEGRATION_MANUAL.md](REDIS_INTEGRATION_MANUAL.md): what canopy stores, passwords, TLS, turning Redis off, troubleshooting
 - [REDIS_INTEGRATION_REFERENCE.md](REDIS_INTEGRATION_REFERENCE.md): variables, statuses, API fields

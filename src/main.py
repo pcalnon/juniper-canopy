@@ -41,7 +41,6 @@ import ipaddress
 import json
 import os
 import re
-import secrets
 import socket
 
 # import sys
@@ -64,6 +63,7 @@ from fastapi.requests import Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, SecretStr
 
+import shared_tokens
 from audit_log import configure_audit_logger
 
 # from backend.data_adapter import DataAdapter  trunk-ignore(ruff/E402)
@@ -340,6 +340,23 @@ async def _seed_training_state(backend: Any) -> None:
         system_logger.info("Global training_state seeded for recurrence (one-shot) backend: %s", initial_status.get("fsm_status", "idle"))
 
 
+async def _connect_shared_tokens() -> Optional[shared_tokens.RedisTokens]:
+    """Keep sign-ins and CSRF tokens in Redis too, when it is configured. Canopy starts without it as well."""
+    from backend.redis_client import get_redis_client
+    from security import configured_session_key
+
+    if settings.demo_mode:  # it simulates Redis
+        return None
+    client = (await asyncio.to_thread(get_redis_client)).async_client()
+    if client is None:
+        return None
+    if get_api_key_auth().enabled and not configured_session_key():
+        system_logger.warning("Every sign-in ends when canopy restarts, although Redis is configured: set JUNIPER_CANOPY_SESSION_SECRET_KEY_FILE (or JUNIPER_CANOPY_SESSION_SECRET_KEY), which signs the session cookie, to a fixed value")
+    redis_tokens = shared_tokens.RedisTokens(client, settings.csrf_token_ttl_seconds)
+    shared_tokens.use_redis(redis_tokens)
+    return redis_tokens
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan manager."""
@@ -537,6 +554,8 @@ async def lifespan(app: FastAPI):
     else:
         system_logger.info("WebSocket keepalive heartbeat disabled (heartbeat_interval=%s)", keepalive_interval)
 
+    redis_tokens = await _connect_shared_tokens()
+
     system_logger.info("Application startup complete")
 
     yield
@@ -561,6 +580,10 @@ async def lifespan(app: FastAPI):
 
     # Shutdown WebSocket connections
     await websocket_manager.shutdown()
+
+    shared_tokens.use_redis(None)
+    if redis_tokens is not None:
+        await redis_tokens.close()
 
     system_logger.info("Application shutdown complete")
 
@@ -611,7 +634,7 @@ if settings.cors_origins:
 
 # Security headers (outermost — runs on every response)
 from middleware import CallerBudgetMiddleware, HostCheckMiddleware, RequestBodyLimitMiddleware, SecurityHeadersMiddleware, SecurityMiddleware
-from security import browser_origin_allowed, get_rate_limiter, require_browser_control_auth, session_signed_in
+from security import browser_origin_allowed, get_rate_limiter, require_browser_control_auth, session_signed_in, session_signing_key
 
 app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
@@ -627,10 +650,9 @@ app.add_middleware(SecurityMiddleware, api_key_auth=api_key_auth, rate_limiter=r
 # Phase B-pre-b: SessionMiddleware for CSRF token management (M-SEC-02)
 from starlette.middleware.sessions import SessionMiddleware
 
-_session_secret = settings.session_secret_key or secrets.token_urlsafe(32)
 app.add_middleware(
     SessionMiddleware,
-    secret_key=_session_secret,
+    secret_key=session_signing_key(),
     session_cookie="canopy_session",
     max_age=settings.csrf_token_ttl_seconds,
     same_site="strict",
@@ -792,13 +814,12 @@ async def api_csrf_token(request: Request):
     _origin = request.headers.get("origin")
     if api_key_auth.enabled and not _keyed and _origin is not None and not browser_origin_allowed(request):
         raise HTTPException(status_code=403, detail="Origin not allowed.")
-    if api_key_auth.enabled and not _keyed and not session_signed_in(request):
+    if api_key_auth.enabled and not _keyed and not await session_signed_in(request):
         raise HTTPException(status_code=401, detail="Sign in at /login, or provide the X-API-Key header.")
 
     if not settings.csrf_enabled:
         return {"csrf_token": "", "enabled": False}  # nosec B105 — empty token when CSRF disabled
-    store = get_csrf_store(ttl_seconds=settings.csrf_token_ttl_seconds)
-    token = store.mint()
+    token = await shared_tokens.mint("csrf", get_csrf_store(ttl_seconds=settings.csrf_token_ttl_seconds))
     return {"csrf_token": token, "enabled": True}
 
 
@@ -820,7 +841,7 @@ async def _authenticate_websocket(websocket: WebSocket, allow_browser_auth: bool
     """
     if api_key_auth.enabled:
         key = websocket.headers.get("X-API-Key") or websocket.query_params.get("api_key")
-        if allow_browser_auth and key is None and (session_signed_in(websocket) or settings.ws_auth_enabled):
+        if allow_browser_auth and key is None and (await session_signed_in(websocket) or settings.ws_auth_enabled):
             return True
         if not api_key_auth.validate(key):
             await websocket.close(code=4001, reason="Authentication required")
@@ -1093,7 +1114,7 @@ async def websocket_control_endpoint(websocket: WebSocket):
             auth_msg = json.loads(raw_auth)
             if auth_msg.get("type") != "auth" or not auth_msg.get("csrf_token"):
                 csrf_reject_reason = "missing_or_invalid_frame"
-            elif not get_csrf_store().validate(auth_msg["csrf_token"]):
+            elif not await shared_tokens.validate("csrf", get_csrf_store(), auth_msg["csrf_token"]):
                 csrf_reject_reason = "invalid_token"
         except asyncio.TimeoutError:
             csrf_reject_reason = "auth_timeout"

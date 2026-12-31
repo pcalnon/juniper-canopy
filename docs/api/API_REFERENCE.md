@@ -159,8 +159,10 @@ Authentication is configuration-dependent. The key is read from the file named b
 - With a key configured, the dashboard needs a sign-in. A browser that opens `/dashboard/` is sent to `/login`,
   where the user enters the same API key; canopy then sets the `canopy_session` cookie. Everything under
   `/dashboard/`, the Dash callback route included, answers `401` without that session or an `X-API-Key` header, and
-  `403` to a request whose `Origin` is neither canopy's own address nor in the allow-list. The session ends when
-  canopy restarts, or after `JUNIPER_CANOPY_CSRF_TOKEN_TTL_SECONDS` (default 3600) with no open dashboard. The key
+  `403` to a request whose `Origin` is neither canopy's own address nor in the allow-list. **Sign out** (`POST /logout`)
+  ends the session and closes its WebSockets. It also ends after `JUNIPER_CANOPY_CSRF_TOKEN_TTL_SECONDS` (default 3600)
+  with no open dashboard, when the API key is rotated, and when canopy restarts, unless Redis and a fixed
+  `JUNIPER_CANOPY_SESSION_SECRET_KEY_FILE` are configured (`docs/redis/REDIS_INTEGRATION_MANUAL.md`). The key
   crosses the network at sign-in, so put TLS in front of a canopy that is reachable off its own host.
 - Same-origin browser training controls (`/api/train/*`, `/api/csrf`, `/ws/control`) use the browser path:
   allowed `Origin` + signed-in session + CSRF token when `JUNIPER_CANOPY_BROWSER_CONTROL_AUTH_ENABLED=true`

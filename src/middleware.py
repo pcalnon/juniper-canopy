@@ -119,7 +119,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         path = request.url.path
 
         if self._api_key_auth.enabled and path.startswith(SecurityConstants.DASHBOARD_PATH):
-            refusal = self._refuse_dashboard(request)
+            refusal = await self._refuse_dashboard(request)
             if refusal is not None:
                 return refusal
 
@@ -127,7 +127,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # PR-1: a key-exempt path skips the API-key gate but is STILL
-        # rate-limited. The same-origin browser control surface (/login, /api/csrf,
+        # rate-limited. The same-origin browser control surface (/login, /logout, /api/csrf,
         # /api/train/*) lives here; /api/train/* then owns its real authn via
         # the require_browser_control_auth dependency (Origin + session + CSRF).
         key_exempt = self._is_key_exempt(path)
@@ -155,7 +155,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
 
         return response
 
-    def _refuse_dashboard(self, request: Request) -> Optional[Response]:
+    async def _refuse_dashboard(self, request: Request) -> Optional[Response]:
         """The answer to a dashboard request that may not proceed, or ``None`` if it may.
 
         The Dash app's callbacks act with the server's key, so its whole mount, the
@@ -163,7 +163,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         """
         if self._api_key_auth.validate(request.headers.get("X-API-Key")):
             return None
-        if not session_signed_in(request):
+        if not await session_signed_in(request):
             if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
                 return RedirectResponse(SecurityConstants.SIGN_IN_PATH, status_code=303)
             return JSONResponse(status_code=401, content={"detail": "Sign in at /login, or provide the X-API-Key header."})
