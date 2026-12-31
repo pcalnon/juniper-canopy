@@ -902,15 +902,18 @@ The drain starts only once the page has started a replay.
 
 ### Redis Tab
 
-**Purpose:** Read-only monitoring of the optional Redis cache integration
+**Purpose:** Read-only monitoring of the optional Redis server
 
 **Display Elements:**
 
 1. **Status** and **Mode** badges (`DEMO` / `LIVE` / `DISABLED`)
-2. **Unavailable / error display** — when no Redis is deployed the tab shows an unavailable state and
-   leaves the rest of the dashboard untouched
-3. **Eight tiles** — version, uptime, connected clients, latency, memory, ops/sec, hit rate and
-   keyspace (placeholders when unavailable)
+2. **Unavailable / error display** — when no Redis answers, the status badge reads `DOWN` and the rest of
+   the dashboard is untouched. `UNAVAILABLE` means canopy refused its Redis configuration, or its own API
+   did not answer
+3. **Eight tiles** — version, uptime, connected clients, latency (how long a ping took), memory, ops/sec,
+   hit rate and keyspace (`--` when unavailable)
+
+To connect a server, see [REDIS_INTEGRATION_QUICK_START.md](redis/REDIS_INTEGRATION_QUICK_START.md).
 
 **Data Source:**
 

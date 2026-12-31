@@ -11,7 +11,7 @@
 # File Path:     <Project>/<Sub-Project>/<Application>/src/backend/
 #
 # Created Date:  2026-01-09
-# Last Modified: 2026-01-09
+# Last Modified: 2026-12-31
 #
 # License:       MIT License
 # Copyright:     Copyright (c) 2024,2025,2026 Paul Calnon
@@ -31,7 +31,10 @@
 # - Optional Redis integration (fails soft if library not installed)
 # - Demo mode support for development without real Redis connection
 # - Standardized status and metrics responses for REST endpoints
-# - Configuration via ConfigManager (redis.enabled, redis.host, etc.)
+# - Configuration via ConfigManager (backend.cache), and three environment variables:
+#   REDIS_URL (redis:// or rediss://), REDIS_PASSWORD_FILE (or REDIS_PASSWORD), used when
+#   the URL has no password, and REDIS_CA_FILE, the CA that signed a rediss:// server's
+#   certificate. Certificate checks cannot be turned off.
 #
 # Status Semantics:
 # - DISABLED: Feature disabled by config or missing redis-py driver
@@ -55,19 +58,23 @@ import threading
 import time
 from datetime import UTC, datetime
 from typing import Any, Dict, Optional
-from urllib.parse import urlparse
 
 from canopy_constants import BackendConstants
+from outbound_errors import outbound_error_text
+from secrets_util import resolve_secret_detail
 
 # Optional redis import - fail soft if not installed
 try:
     import redis
+    from redis.connection import SSLConnection, parse_url
     from redis.exceptions import ConnectionError as RedisConnectionError
     from redis.exceptions import TimeoutError as RedisTimeoutError
 
     REDIS_AVAILABLE = True
 except ImportError:
     redis = None
+    SSLConnection = None
+    parse_url = None
 
     class _RedisSentinelError(Exception):
         """Sentinel exception that is never raised -- used when redis-py is not installed."""
@@ -128,10 +135,11 @@ class RedisClient:
         self._config_manager = config_manager
         self._client: Optional[Any] = None
         self._connection_pool: Optional[Any] = None
-        self._last_ping_time: Optional[float] = None
-        self._last_ping_success: bool = False
+        self._last_ping_ms: Optional[float] = None  # how long Redis took to answer
+        self._last_ping_success: Optional[bool] = None  # None until the first ping
         self._connection_attempts: int = 0
-        self._last_error: Optional[str] = None
+        self._last_error: Optional[str] = None  # the exception's type: API callers read it
+        self._config: Dict[str, Any] = {"enabled": False}
 
         # Demo mode detection
         self._demo_mode = self._is_demo_mode()
@@ -148,46 +156,66 @@ class RedisClient:
 
     def _get_redis_config(self) -> Dict[str, Any]:
         """
-        Extract Redis configuration from ConfigManager.
+        Extract Redis configuration from ConfigManager and the environment.
 
         Returns:
-            Dictionary with Redis connection parameters.
+            ``enabled``, the server's ``host``, ``port`` and ``db``, and ``options``, the
+            connection pool's arguments. ``options`` can hold the password.
+
+        Raises:
+            ValueError: The URL is not a usable redis:// or rediss:// URL. The message never
+                quotes the URL, which can hold the password.
         """
         cache_config = self._config_manager.get("backend.cache", {})
 
         # Check if cache is enabled and type is redis
-        enabled = cache_config.get("enabled", False)
-        cache_type = cache_config.get("type", "memory")
-
-        if not enabled or cache_type != "redis":
+        if not cache_config.get("enabled", False) or cache_config.get("type", "memory") != "redis":
             return {"enabled": False}
 
-        # Parse redis_url or use individual settings
-        redis_url = cache_config.get("redis_url", f"redis://{BackendConstants.REDIS_DEFAULT_HOST}:{BackendConstants.REDIS_DEFAULT_PORT}/{BackendConstants.REDIS_DEFAULT_DB}")
+        default_url = f"redis://{BackendConstants.REDIS_DEFAULT_HOST}:{BackendConstants.REDIS_DEFAULT_PORT}/{BackendConstants.REDIS_DEFAULT_DB}"
+        redis_url = os.getenv(BackendConstants.REDIS_URL_ENV_VAR, cache_config.get("redis_url", default_url))
+        if not redis_url.lower().startswith(("redis://", "rediss://")):
+            raise ValueError("REDIS_URL must start with redis:// or rediss://")
+        try:
+            parsed = parse_url(redis_url)
+        except ValueError:
+            # The parser's own message can quote a piece of the password.
+            raise ValueError("REDIS_URL cannot be parsed; percent-encode any special character in its password") from None
 
-        # Support environment variable override
-        redis_url = os.getenv(BackendConstants.REDIS_URL_ENV_VAR, redis_url)
-
-        parsed = urlparse(redis_url)
-
-        return {
-            "enabled": True,
-            "host": parsed.hostname or BackendConstants.REDIS_DEFAULT_HOST,
-            "port": parsed.port or BackendConstants.REDIS_DEFAULT_PORT,
-            "db": int(parsed.path.lstrip("/") or BackendConstants.REDIS_DEFAULT_DB),
-            "password": parsed.password,
-            "ttl_seconds": cache_config.get("ttl_seconds", BackendConstants.REDIS_DEFAULT_TTL_SECONDS),
-            "max_memory_mb": cache_config.get("max_memory_mb", BackendConstants.REDIS_DEFAULT_MAX_MEMORY_MB),
+        options = {
+            "host": BackendConstants.REDIS_DEFAULT_HOST,
+            "port": BackendConstants.REDIS_DEFAULT_PORT,
+            "db": BackendConstants.REDIS_DEFAULT_DB,
             "socket_timeout": BackendConstants.REDIS_SOCKET_TIMEOUT,
             "socket_connect_timeout": BackendConstants.REDIS_CONNECT_TIMEOUT,
+            **parsed,
         }
+
+        if not options.get("password"):
+            secret = resolve_secret_detail(BackendConstants.REDIS_PASSWORD_ENV_VAR)
+            if secret.missing_file_var:
+                self.logger.warning(f"{secret.missing_file_var} is set but names no existing file, so it is ignored")
+            if secret.value:
+                options["password"] = secret.value
+
+        ca_file = os.getenv(BackendConstants.REDIS_CA_FILE_ENV_VAR)
+        if options.get("connection_class") is SSLConnection:
+            if options.get("ssl_cert_reqs", "required") != "required" or options.get("ssl_check_hostname", True) is not True:
+                raise ValueError("REDIS_URL must not turn certificate checks off")
+            if ca_file:
+                options["ssl_ca_certs"] = ca_file
+        elif ca_file:
+            self.logger.warning(f"{BackendConstants.REDIS_CA_FILE_ENV_VAR} is ignored: the connection is not encrypted, because REDIS_URL starts with redis://, not rediss://")
+
+        return {"enabled": True, "host": options["host"], "port": options["port"], "db": options["db"], "options": options}
 
     def _initialize_connection(self) -> bool:
         """
         Initialize Redis connection if library is available and enabled.
 
         Returns:
-            True if connection initialized successfully, False otherwise.
+            True if Redis answered, False otherwise. A server that does not answer yet is
+            tried again by the next status request.
         """
         if not REDIS_AVAILABLE:
             return bool(
@@ -196,9 +224,16 @@ class RedisClient:
                     "redis-py library not installed",
                 )
             )
-        config = self._get_redis_config()
+        try:
+            self._config = self._get_redis_config()
+        except (ValueError, OSError) as e:
+            # OSError: a password file canopy may not read.
+            self._config = {"enabled": True, "host": None, "port": None}
+            self._last_error = str(e) if isinstance(e, ValueError) else type(e).__name__
+            self.logger.error(f"Redis is not configured: {e}")
+            return False
 
-        if not config.get("enabled", False):
+        if not self._config["enabled"]:
             return bool(
                 self._no_pool_for_you(
                     "Redis disabled in configuration",
@@ -206,41 +241,16 @@ class RedisClient:
                 )
             )
         try:
-            return bool(self._create_connection_pool(config))
-        except (RedisConnectionError, RedisTimeoutError) as e:
-            self._last_error = str(e)
-            self._last_ping_success = False
-            self.logger.warning(f"Failed to connect to Redis: {e}")
-            return False
-
+            return self._create_connection_pool(self._config)
         except Exception as e:
-            self._last_error = str(e)
-            self._last_ping_success = False
-            self.logger.error(f"Unexpected error connecting to Redis: {type(e).__name__}: {e}")
+            self._ping_gets_no_pong(e)
             return False
 
-    def _create_connection_pool(self, config):
-        self._connection_pool = redis.ConnectionPool(
-            host=config["host"],
-            port=config["port"],
-            db=config["db"],
-            password=config.get("password"),
-            socket_timeout=config.get("socket_timeout", BackendConstants.REDIS_SOCKET_TIMEOUT),
-            socket_connect_timeout=config.get("socket_connect_timeout", BackendConstants.REDIS_CONNECT_TIMEOUT),
-            decode_responses=True,
-        )
+    def _create_connection_pool(self, config: Dict[str, Any]) -> bool:
+        self._connection_pool = redis.ConnectionPool(**config["options"], decode_responses=True)
         self._client = redis.Redis(connection_pool=self._connection_pool)
-
-        # Test connection with ping
         self._connection_attempts += 1
-        # self._client.ping()
-        # self._last_ping_time = time.time()
-        # self._last_ping_success = True
-        # self._last_error = None
-        self._ping()
-
-        self.logger.info(f"Redis connection established: {config['host']}:{config['port']}/{config['db']}")
-        return True
+        return self._ping()
 
     def _no_pool_for_you(self, arg0, arg1):
         self.logger.info(arg0)
@@ -257,21 +267,31 @@ class RedisClient:
         if self._client is None:
             return False
 
+        started = time.perf_counter()
         try:
             self._client.ping()
-            self._last_ping_time = time.time()
-            self._last_ping_success = True
-            self._last_error = None
-            return True
-        except (RedisConnectionError, RedisTimeoutError) as e:
-            return bool(self._ping_gets_no_pong(e))
         except Exception as e:
-            return bool(self._ping_gets_no_pong(e))
+            return self._ping_gets_no_pong(e)
 
-    def _ping_gets_no_pong(self, e):
-        self._last_error = str(e)
+        if not self._last_ping_success:
+            self.logger.info(f"Redis connection established: {self._where()}")
+        self._last_ping_ms = round((time.perf_counter() - started) * 1000, 2)
+        self._last_ping_success = True
+        self._last_error = None
+        return True
+
+    def _ping_gets_no_pong(self, e: Exception) -> bool:
+        error = outbound_error_text(e)
+        # The Redis tab pings every few seconds, so log a failure when it starts or changes.
+        if self._last_ping_success is not False or error != self._last_error:
+            self.logger.warning(f"Redis connection failed: {self._where()}: {type(e).__name__}: {e}")
+        self._last_error = error
         self._last_ping_success = False
         return False
+
+    def _where(self) -> str:
+        """The server, without its credentials."""
+        return f"{self._config.get('host')}:{self._config.get('port')}/{self._config.get('db')}"
 
     def get_status(self) -> Dict[str, Any]:
         """
@@ -316,7 +336,7 @@ class RedisClient:
             }
 
         # Check if disabled in config
-        config = self._get_redis_config()
+        config = self._config
         if not config.get("enabled", False):
             return {
                 "status": self.STATUS_DISABLED,
@@ -375,7 +395,7 @@ class RedisClient:
                     "uptime_seconds": info.get("uptime_in_seconds", 0),
                     "connected_clients": clients_info.get("connected_clients", 0),
                     "used_memory_human": memory_info.get("used_memory_human", "unknown"),
-                    "last_ping_ms": (round((time.time() - self._last_ping_time) * 1000, 2) if self._last_ping_time else None),
+                    "latency_ms": self._last_ping_ms,
                 },
             }
         except Exception as e:
@@ -388,7 +408,7 @@ class RedisClient:
                 "details": {
                     "host": config.get("host", BackendConstants.REDIS_DEFAULT_HOST),
                     "port": config.get("port", BackendConstants.REDIS_DEFAULT_PORT),
-                    "info_error": str(e),
+                    "info_error": outbound_error_text(e),
                 },
             }
 
@@ -455,7 +475,7 @@ class RedisClient:
             return {
                 "status": self.STATUS_DOWN,
                 "mode": self.MODE_LIVE,
-                "message": f"Failed to retrieve Redis metrics: {e}",
+                "message": f"Failed to retrieve Redis metrics: {outbound_error_text(e)}",
                 "timestamp": timestamp,
                 "metrics": None,
             }
