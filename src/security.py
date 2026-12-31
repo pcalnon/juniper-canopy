@@ -9,6 +9,7 @@ Configuration is read from environment variables:
     CANOPY_RATE_LIMIT_REQUESTS_PER_MINUTE: Rate limit (default: 60).
 """
 
+import hashlib
 import hmac
 import ipaddress
 import math
@@ -16,6 +17,7 @@ import secrets
 import sys
 import time
 from collections import defaultdict
+from functools import lru_cache
 from threading import Lock
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
@@ -24,7 +26,9 @@ from fastapi import HTTPException, Request, status
 from fastapi.security import APIKeyHeader
 from starlette.requests import HTTPConnection
 
-from secrets_util import resolve_secret_detail
+import shared_tokens
+from csrf import CsrfTokenStore, get_csrf_store
+from secrets_util import get_secret, resolve_secret_detail
 
 if TYPE_CHECKING:
     from settings import Settings
@@ -140,6 +144,10 @@ class APIKeyAuth:
             if hmac.compare_digest(presented, _compare_bytes(candidate)):
                 matched = True
         return matched
+
+    def fingerprint(self, secret: str) -> str:
+        """An HMAC of the configured key, which changes when the key does and does not reveal it."""
+        return hmac.new(_compare_bytes(secret), b"\n".join(map(_compare_bytes, sorted(self._api_keys))), hashlib.sha256).hexdigest()
 
     async def __call__(self, request: Request) -> str | None:
         """FastAPI dependency for API key validation.
@@ -537,9 +545,10 @@ def get_rate_limiter() -> RateLimiter:
 
 def reset_security_state() -> None:
     """Reset global security state. Useful for testing."""
-    global _api_key_auth, _rate_limiter, _blank_key_source, _blank_key_reported, _padded_key_source, _missing_key_file_var, _key_findings_reported
+    global _api_key_auth, _rate_limiter, _session_store, _blank_key_source, _blank_key_reported, _padded_key_source, _missing_key_file_var, _key_findings_reported
     _api_key_auth = None
     _rate_limiter = None
+    _session_store = None
     with _blank_key_lock:
         _blank_key_source = None
         _blank_key_reported = False
@@ -570,30 +579,67 @@ def browser_origin_allowed(request: Request) -> bool:
     return is_origin_allowed(origin, get_settings().websocket.allowed_origins)
 
 
-# What a signed-in session carries. Fresh each process start, so a restart, which is also
-# what picks up a rotated key, ends every session.
-_SESSION_TOKEN = secrets.token_urlsafe(32)
+# The ids of the signed-in sessions, which their cookies carry as ``signed_in``. A copy goes
+# to Redis (``shared_tokens``) with a fingerprint of the API key, so a session outlives a
+# restart, but not the restart that picks up a rotated key.
+_session_store: CsrfTokenStore | None = None
 # The cookie expires a fixed time after it was last written, so an active session is
 # rewritten this often.
 _SESSION_REFRESH_SECONDS = 300
 
 
-def sign_in_session(connection: HTTPConnection) -> None:
-    """Mark the connection's session as signed in."""
-    connection.session["signed_in"] = _SESSION_TOKEN
+def configured_session_key() -> str | None:
+    """The key that signs the session cookie, if one is set.
+
+    Read from the file ``JUNIPER_CANOPY_SESSION_SECRET_KEY_FILE`` names, else from
+    ``Settings.session_secret_key``.
+    """
+    from settings import get_settings
+
+    return get_secret("JUNIPER_CANOPY_SESSION_SECRET_KEY") or get_settings().session_secret_key or None
+
+
+@lru_cache(maxsize=1)
+def session_signing_key() -> str:
+    """The configured key, or one that lasts as long as this process, and so do its cookies."""
+    return configured_session_key() or secrets.token_urlsafe(32)
+
+
+def _get_session_store() -> CsrfTokenStore:
+    global _session_store
+    if _session_store is None:
+        from settings import get_settings
+
+        _session_store = CsrfTokenStore(ttl_seconds=get_settings().csrf_token_ttl_seconds)
+    return _session_store
+
+
+async def sign_in_session(connection: HTTPConnection) -> None:
+    """Start a signed-in session."""
+    connection.session["signed_in"] = await shared_tokens.mint("session", _get_session_store(), get_api_key_auth().fingerprint(session_signing_key()))
     connection.session["written_at"] = int(time.time())
 
 
-def session_signed_in(connection: HTTPConnection) -> bool:
-    """True when the ``canopy_session`` cookie comes from a sign-in to this process."""
-    token = connection.scope.get("session", {}).get("signed_in")
-    return isinstance(token, str) and hmac.compare_digest(_compare_bytes(token), _compare_bytes(_SESSION_TOKEN))
+async def session_signed_in(connection: HTTPConnection) -> bool:
+    """True when the ``canopy_session`` cookie names a session that is signed in."""
+    session_id = connection.scope.get("session", {}).get("signed_in")
+    return await shared_tokens.validate("session", _get_session_store(), session_id, get_api_key_auth().fingerprint(session_signing_key()))
+
+
+async def sign_out_session(connection: HTTPConnection) -> str | None:
+    """End the connection's session, for every copy of its cookie. Returns its id."""
+    session_id = connection.session.get("signed_in")
+    connection.session.clear()
+    if isinstance(session_id, str):
+        await shared_tokens.revoke("session", _get_session_store(), session_id)
+        return session_id
+    return None
 
 
 def refresh_session(connection: HTTPConnection) -> None:
     """Rewrite an active signed-in session's cookie before it can expire."""
     if time.time() - connection.session.get("written_at", 0) >= _SESSION_REFRESH_SECONDS:
-        sign_in_session(connection)
+        connection.session["written_at"] = int(time.time())
 
 
 def is_cross_origin(request: Request) -> bool:
@@ -665,15 +711,12 @@ async def require_browser_control_auth(request: Request) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Origin not allowed.")
 
     # 3b. Signed-in session: a non-browser client can forge the Origin and fetch a CSRF token.
-    if not session_signed_in(request):
+    if not await session_signed_in(request):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in at /login, or provide the X-API-Key header.")
 
     # 3c. CSRF token — skipped only when CSRF is disabled (Origin-only, OQ-6).
     if _settings.csrf_enabled:
-        from csrf import get_csrf_store
-
-        token = request.headers.get("X-CSRF-Token")
-        if not token or not get_csrf_store().validate(token):
+        if not await shared_tokens.validate("csrf", get_csrf_store(), request.headers.get("X-CSRF-Token")):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid or missing CSRF token.")
 
 

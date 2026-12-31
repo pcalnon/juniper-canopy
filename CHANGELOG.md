@@ -9,10 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Step 1 of juniper-ml's `notes/JUNIPER_2026-12-31_JUNIPER-CANOPY_REDIS-CONNECTION-DESIGN.md`: canopy can reach a Redis server that wants TLS and a password, and the **Redis** tab tells the truth about it.
+Steps 1 and 3 of juniper-ml's `notes/JUNIPER_2026-12-31_JUNIPER-CANOPY_REDIS-CONNECTION-DESIGN.md`: canopy can reach a Redis server that wants TLS and a password, the **Redis** tab tells the truth about it, and dashboard sign-ins and CSRF tokens are kept there.
 
 ### Added
 
+- **Sign-ins and CSRF tokens outlive a canopy restart when Redis is configured** (`src/shared_tokens.py`), so an open dashboard and its training buttons keep working. Redis holds hashes, never a token. A rotated API key still ends every sign-in. While Redis is down canopy works from memory, as before.
+- **`JUNIPER_CANOPY_SESSION_SECRET_KEY_FILE`**, a file holding the key that signs the session cookie. Sign-ins outlive a restart only with a fixed key; startup warns when Redis is configured without one.
+- **A "Sign out" button**, shown when an API key is configured, and `POST /logout`. It ends the session for every copy of its cookie and closes the session's WebSockets.
 - **`REDIS_PASSWORD_FILE` (or `REDIS_PASSWORD`) and `REDIS_CA_FILE`.** The password is used when `REDIS_URL` has none; an empty file means no password. The CA certificate is used for `rediss://`.
 - **`util/redis_integration_test.bash`** runs the real-server tests against a plain and a TLS-only Redis. CI runs it, so those tests no longer always skip.
 

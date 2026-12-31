@@ -66,6 +66,9 @@ from secrets_util import resolve_secret_detail
 # Optional redis import - fail soft if not installed
 try:
     import redis
+    import redis.asyncio
+    from redis.asyncio.retry import Retry
+    from redis.backoff import NoBackoff
     from redis.connection import SSLConnection, parse_url
     from redis.exceptions import ConnectionError as RedisConnectionError
     from redis.exceptions import TimeoutError as RedisTimeoutError
@@ -531,6 +534,17 @@ class RedisClient:
             return True
 
         return False if not REDIS_AVAILABLE or self._client is None else self._ping()
+
+    def async_client(self) -> Optional[Any]:
+        """A separate client for the event loop, or ``None`` when Redis is off or its configuration was refused."""
+        options = dict(self._config.get("options", {}))
+        if not options:
+            return None
+        if options.pop("connection_class", None) is SSLConnection:
+            options["connection_class"] = redis.asyncio.SSLConnection
+        # One retry, at once: the server may have closed a connection that was idle.
+        pool = redis.asyncio.ConnectionPool(**options, decode_responses=True, retry=Retry(NoBackoff(), 1))
+        return redis.asyncio.Redis.from_pool(pool)
 
     def close(self) -> None:
         """Close Redis connection and cleanup resources."""

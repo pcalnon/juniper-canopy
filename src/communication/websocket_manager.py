@@ -956,6 +956,15 @@ class WebSocketManager:
             "connections_info": self.get_connection_info(),
         }
 
+    async def close_session(self, session_id: str) -> None:
+        """Close every socket a signed-in session opened: its sign-in is checked only when it connects."""
+        with self._connections_lock:
+            to_close = [ws for ws in self.active_connections if ws.scope.get("session", {}).get("signed_in") == session_id]
+        for websocket in to_close:
+            with contextlib.suppress(Exception):  # Connection may already be closed
+                await websocket.close(code=4001, reason="Signed out")
+            self.disconnect(websocket)
+
     async def shutdown(self):
         """
         Gracefully shutdown all connections.

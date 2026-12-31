@@ -4,8 +4,28 @@ How to connect canopy to a Redis server that has a password or TLS, and what to 
 
 **Last Updated:** December 31, 2026
 
-Canopy's Redis client (`src/backend/redis_client.py`) reads a server's health and statistics for the **Redis** tab. It
-writes no keys. Metrics, topology and rate limits are not cached in Redis.
+Canopy keeps two things in Redis, dashboard sign-ins and CSRF tokens (`src/shared_tokens.py`), and reads the server's
+health and statistics for the **Redis** tab (`src/backend/redis_client.py`). Metrics, topology and rate limits are not in
+Redis.
+
+## Keep sign-ins across a restart
+
+Without Redis, a canopy restart signs everyone out, and the training buttons of a dashboard left open are refused until
+it is reloaded. With Redis both keep working. Sign-ins also need a fixed key to sign the session cookie; without one
+canopy makes a new key at each start, and says so in the log when it has an API key and Redis.
+
+```bash
+(umask 077; openssl rand -hex 32 > /run/secrets/canopy_session_key)
+export JUNIPER_CANOPY_SESSION_SECRET_KEY_FILE=/run/secrets/canopy_session_key
+```
+
+- **A rotated API key still ends every sign-in**, at the restart that picks it up.
+- **Redis never holds a token**, only its SHA-256, and for a sign-in an HMAC of the API key. Entries expire after
+  `JUNIPER_CANOPY_CSRF_TOKEN_TTL_SECONDS` (default 3600) without use.
+- **Canopy keeps every token in memory too**, so an outage changes nothing until canopy restarts. After a failure it
+  leaves Redis alone for 5 seconds.
+- **A sign-out during an outage is sent when Redis returns.** If canopy also restarts before that, the sign-out is lost,
+  and a copy of that session's cookie works again until its entry expires.
 
 ## Connect to a server with a password
 

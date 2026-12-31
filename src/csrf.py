@@ -62,6 +62,11 @@ class CsrfTokenStore:
             The newly minted token string.
         """
         token = secrets.token_urlsafe(32)
+        self.add(token)
+        return token
+
+    def add(self, token: str) -> None:
+        """Store a token, new or restored from Redis (``shared_tokens``), with a full TTL."""
         now = self._clock()
         with self._lock:
             self._prune(now)
@@ -71,7 +76,6 @@ class CsrfTokenStore:
                 del self._tokens[oldest_key]
             self._tokens[token] = now + self._ttl
         logger.debug("CSRF token minted (store size=%d)", len(self._tokens))
-        return token
 
     def validate(self, token: str) -> bool:
         """Validate a CSRF token using constant-time comparison.
@@ -127,9 +131,13 @@ class CsrfTokenStore:
 _csrf_store: Optional[CsrfTokenStore] = None
 
 
-def get_csrf_store(ttl_seconds: int = _DEFAULT_TTL) -> CsrfTokenStore:
-    """Get or create the module-level CSRF token store."""
+def get_csrf_store(ttl_seconds: Optional[int] = None) -> CsrfTokenStore:
+    """Get or create the module-level CSRF token store; ``None`` means the configured TTL."""
     global _csrf_store
     if _csrf_store is None:
+        if ttl_seconds is None:
+            from settings import get_settings
+
+            ttl_seconds = get_settings().csrf_token_ttl_seconds
         _csrf_store = CsrfTokenStore(ttl_seconds=ttl_seconds)
     return _csrf_store

@@ -1,4 +1,4 @@
-"""The dashboard's sign-in page.
+"""The dashboard's sign-in page and sign-out.
 
 With an API key configured, a browser signs in once with that key and holds a session
 cookie; it cannot attach ``X-API-Key`` itself. ``middleware.SecurityMiddleware`` sends an
@@ -9,11 +9,12 @@ redirects to it.
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, HTTPException, Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from canopy_constants import SecurityConstants
-from security import get_api_key_auth, session_signed_in, sign_in_session
+from communication.websocket_manager import websocket_manager
+from security import get_api_key_auth, is_cross_origin, session_signed_in, sign_in_session, sign_out_session
 
 logger = logging.getLogger("juniper_canopy.sign_in")
 router = APIRouter(include_in_schema=False)
@@ -59,7 +60,7 @@ def _page(error: str = "", status_code: int = 200) -> HTMLResponse:
 
 @router.get(SecurityConstants.SIGN_IN_PATH)
 async def sign_in_page(request: Request) -> Response:
-    if not get_api_key_auth().enabled or session_signed_in(request):
+    if not get_api_key_auth().enabled or await session_signed_in(request):
         return RedirectResponse(_DASHBOARD, status_code=303)
     return _page()
 
@@ -69,5 +70,16 @@ async def sign_in(request: Request, api_key: Annotated[str, Form()] = "") -> Res
     if not get_api_key_auth().validate(api_key):
         logger.warning("Dashboard sign-in refused for %s", request.client.host if request.client else "unknown")
         return _page(_ERROR, status_code=401)
-    sign_in_session(request)
+    await sign_in_session(request)
     return RedirectResponse(_DASHBOARD, status_code=303)
+
+
+@router.post(SecurityConstants.SIGN_OUT_PATH)
+async def sign_out(request: Request) -> Response:
+    """End the session. Without one there is nothing to end, so the answer is the same."""
+    if is_cross_origin(request):
+        raise HTTPException(status_code=403, detail="Origin not allowed.")
+    session_id = await sign_out_session(request)
+    if session_id is not None:
+        await websocket_manager.close_session(session_id)
+    return RedirectResponse(SecurityConstants.SIGN_IN_PATH, status_code=303)

@@ -46,10 +46,11 @@ from dash import dcc, html
 from dash.dependencies import Input, Output, State
 
 from backend.recurrence_request import GENERIC_FIELD_PARAMS, shape_stage_payload, staged_typed_fields
-from canopy_constants import CascorPatchBounds, DashboardConstants, TrainingConstants
+from canopy_constants import CascorPatchBounds, DashboardConstants, SecurityConstants, TrainingConstants
 from dataset_schema import apply_availability_gate, apply_seeded_defaults, availability_is_known, form_excluded_fields, generator_name_for_type, is_generator_available, parse_schema_fields, unavailable_hint, unavailable_reason
 from frontend.internal_api import internal_api_headers
 from model_registry import DATASET_TYPES, DEFAULT_DATASET_TYPE, DEFAULT_MODEL_KEY, MODELS, RECURRENCE_BACKEND_TYPE, compatible, dataset_default_params, dataset_model_hint, gated_dataset_options, get_dataset_spec, get_model_spec, model_is_trainable, model_matches_search, model_reason, model_requirement, selection_is_live
+from security import get_api_key_auth
 from settings import get_settings
 
 from . import ui_standards
@@ -982,7 +983,9 @@ class DashboardManager:
                                     n_clicks=0,
                                     title="Toggle Dark Mode",
                                     style={"marginTop": "20px"},
-                                )
+                                ),
+                                # Without a key there is no sign-in to end.
+                                *([html.Form(html.Button("Sign out", type="submit", className="btn btn-sm border text-body mt-2"), action=SecurityConstants.SIGN_OUT_PATH, method="POST")] if get_api_key_auth().enabled else []),
                             ],
                             width=2,
                             className="text-end",
