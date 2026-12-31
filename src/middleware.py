@@ -13,11 +13,11 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, RedirectResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from canopy_constants import BackendConstants, SecurityConstants
-from security import APIKeyAuth, RateLimiter
+from security import APIKeyAuth, RateLimiter, is_cross_origin, refresh_session, session_signed_in
 
 # Module-level aliases preserved for tests that import these names directly
 # (test_middleware.py, test_middleware_coverage.py, test_csp_bootstrap_cdn.py).
@@ -118,13 +118,18 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         """
         path = request.url.path
 
+        if self._api_key_auth.enabled and path.startswith(SecurityConstants.DASHBOARD_PATH):
+            refusal = self._refuse_dashboard(request)
+            if refusal is not None:
+                return refusal
+
         if self._is_exempt(path):
             return await call_next(request)
 
         # PR-1: a key-exempt path skips the API-key gate but is STILL
-        # rate-limited. The same-origin browser control surface (/api/csrf,
+        # rate-limited. The same-origin browser control surface (/login, /api/csrf,
         # /api/train/*) lives here; /api/train/* then owns its real authn via
-        # the require_browser_control_auth dependency (Origin + CSRF).
+        # the require_browser_control_auth dependency (Origin + session + CSRF).
         key_exempt = self._is_key_exempt(path)
 
         api_key = None
@@ -150,11 +155,28 @@ class SecurityMiddleware(BaseHTTPMiddleware):
 
         return response
 
-    def _is_exempt(self, path: str) -> bool:
-        """Check if a path is exempt from security checks.
+    def _refuse_dashboard(self, request: Request) -> Optional[Response]:
+        """The answer to a dashboard request that may not proceed, or ``None`` if it may.
 
-        Exempt paths include exact matches (health, docs) and prefix
-        matches (/dashboard/* for Dash app and its static assets).
+        The Dash app's callbacks act with the server's key, so its whole mount, the
+        callback route included, needs the key or a signed-in session.
+        """
+        if self._api_key_auth.validate(request.headers.get("X-API-Key")):
+            return None
+        if not session_signed_in(request):
+            if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+                return RedirectResponse(SecurityConstants.SIGN_IN_PATH, status_code=303)
+            return JSONResponse(status_code=401, content={"detail": "Sign in at /login, or provide the X-API-Key header."})
+        if is_cross_origin(request):
+            return JSONResponse(status_code=403, content={"detail": "Origin not allowed."})
+        refresh_session(request)
+        return None
+
+    def _is_exempt(self, path: str) -> bool:
+        """Check if a path is exempt from the API-key gate and the rate limiter.
+
+        Exempt paths include exact matches (health) and prefix matches (/metrics, and
+        /dashboard/*, which :meth:`_refuse_dashboard` has already checked).
 
         Args:
             path: The request path.

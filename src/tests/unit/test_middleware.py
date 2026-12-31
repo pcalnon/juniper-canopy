@@ -68,7 +68,10 @@ class TestSecurityMiddleware:
     def test_exempt_dashboard_prefix(self):
         app = _make_app(api_keys=["test-key"])
         client = TestClient(app)
-        assert client.get("/dashboard/test").status_code == 200
+        # Exempt from the rate limiter and the key gate's header, not from authentication.
+        assert client.get("/dashboard/test").status_code == 401
+        assert client.get("/dashboard/test", headers={"X-API-Key": "test-key"}).status_code == 200
+        assert TestClient(_make_app()).get("/dashboard/test").status_code == 200
 
     @pytest.mark.unit
     def test_auth_required_returns_401(self):

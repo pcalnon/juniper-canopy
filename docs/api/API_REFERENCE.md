@@ -156,9 +156,16 @@ Authentication is configuration-dependent. The key is read from the file named b
   mismatch, refused as any wrong key is: a 401 over HTTP, and on a WebSocket that path's own close code
   (4001, or 1008 for a bearer token). It used to raise inside the comparison, a 500 whose error report
   recorded the configured key.
+- With a key configured, the dashboard needs a sign-in. A browser that opens `/dashboard/` is sent to `/login`,
+  where the user enters the same API key; canopy then sets the `canopy_session` cookie. Everything under
+  `/dashboard/`, the Dash callback route included, answers `401` without that session or an `X-API-Key` header, and
+  `403` to a request whose `Origin` is neither canopy's own address nor in the allow-list. The session ends when
+  canopy restarts, or after `JUNIPER_CANOPY_CSRF_TOKEN_TTL_SECONDS` (default 3600) with no open dashboard. The key
+  crosses the network at sign-in, so put TLS in front of a canopy that is reachable off its own host.
 - Same-origin browser training controls (`/api/train/*`, `/api/csrf`, `/ws/control`) use the browser path:
-  allowed `Origin` + `canopy_session` cookie + CSRF token when `JUNIPER_CANOPY_BROWSER_CONTROL_AUTH_ENABLED=true`
-  (the default). Keyed callers continue to work.
+  allowed `Origin` + signed-in session + CSRF token when `JUNIPER_CANOPY_BROWSER_CONTROL_AUTH_ENABLED=true`
+  (the default). The read-only sockets (`/ws/training`, `/ws`) need the allowed `Origin` and the session. Keyed
+  callers continue to work.
 
 The browser-control path is not a network perimeter by itself. Canopy now enforces that perimeter at startup:
 `JUNIPER_CANOPY_SERVER__HOST` must be loopback (`127.0.0.0/8`, `::1`, or `localhost`) unless a perimeter
@@ -1402,7 +1409,7 @@ All WebSocket endpoints (`/ws/training`, `/ws/control`, and the legacy `/ws`) sh
 
 | Gate | Setting | Default | Failure |
 | ---- | ------- | ------- | ------- |
-| API key / browser auth | `CANOPY_API_KEY`, `JUNIPER_CANOPY_BROWSER_CONTROL_AUTH_ENABLED` | API key unset, browser auth on | Close `4001` for missing/invalid keyed auth where required. |
+| API key / browser auth | `CANOPY_API_KEY`, `JUNIPER_CANOPY_BROWSER_CONTROL_AUTH_ENABLED` | API key unset, browser auth on | With a key set, close `4001` without a valid key, a signed-in session or (with `JUNIPER_CANOPY_WS_AUTH_ENABLED`) a bearer token. |
 | Origin allowlist | `JUNIPER_CANOPY_WEBSOCKET__ALLOWED_ORIGINS` | localhost origins | Close `4003`; `/ws/control` uses opaque reason `Policy violation`. |
 | Global connection cap | `JUNIPER_CANOPY_WEBSOCKET__MAX_CONNECTIONS` | `50` | Close `1013` when the stack-wide N+1th socket connects. |
 | Per-IP cap | `JUNIPER_CANOPY_WEBSOCKET__MAX_CONNECTIONS_PER_IP` | `5` | Close `1013`; DoS dampening only, and inert behind NAT where clients share one gateway IP. |

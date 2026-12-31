@@ -113,6 +113,9 @@ Once running, open your browser to:
 http://127.0.0.1:8050/dashboard/
 ```
 
+If canopy runs with an API key (`CANOPY_API_KEY` or `CANOPY_API_KEY_FILE`), it asks for that key first. You stay signed
+in while a dashboard tab is open; a canopy restart signs you out.
+
 You should see:
 
 - **Status Indicator** (Green ● Active / Blue ● Training)

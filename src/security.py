@@ -18,9 +18,11 @@ import time
 from collections import defaultdict
 from threading import Lock
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, status
 from fastapi.security import APIKeyHeader
+from starlette.requests import HTTPConnection
 
 from secrets_util import resolve_secret_detail
 
@@ -568,6 +570,45 @@ def browser_origin_allowed(request: Request) -> bool:
     return is_origin_allowed(origin, get_settings().websocket.allowed_origins)
 
 
+# What a signed-in session carries. Fresh each process start, so a restart, which is also
+# what picks up a rotated key, ends every session.
+_SESSION_TOKEN = secrets.token_urlsafe(32)
+# The cookie expires a fixed time after it was last written, so an active session is
+# rewritten this often.
+_SESSION_REFRESH_SECONDS = 300
+
+
+def sign_in_session(connection: HTTPConnection) -> None:
+    """Mark the connection's session as signed in."""
+    connection.session["signed_in"] = _SESSION_TOKEN
+    connection.session["written_at"] = int(time.time())
+
+
+def session_signed_in(connection: HTTPConnection) -> bool:
+    """True when the ``canopy_session`` cookie comes from a sign-in to this process."""
+    token = connection.scope.get("session", {}).get("signed_in")
+    return isinstance(token, str) and hmac.compare_digest(_compare_bytes(token), _compare_bytes(_SESSION_TOKEN))
+
+
+def refresh_session(connection: HTTPConnection) -> None:
+    """Rewrite an active signed-in session's cookie before it can expire."""
+    if time.time() - connection.session.get("written_at", 0) >= _SESSION_REFRESH_SECONDS:
+        sign_in_session(connection)
+
+
+def is_cross_origin(request: Request) -> bool:
+    """True when the request names an ``Origin`` that is not canopy's own.
+
+    Canopy's own is the origin the request was sent to (``HostCheckMiddleware`` has
+    checked ``Host``) or an allowlisted one. The session cookie is ``SameSite=Strict``,
+    which still lets a page on another port of the same host send it.
+    """
+    origin = request.headers.get("origin")
+    if origin is None or browser_origin_allowed(request):
+        return False
+    return bool(urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower())
+
+
 async def require_browser_control_auth(request: Request) -> None:
     """Authenticate the same-origin browser control surface (PR-1).
 
@@ -575,8 +616,8 @@ async def require_browser_control_auth(request: Request) -> None:
     cannot hold the per-process server ``X-API-Key`` (this module mints
     ``INTERNAL_REQUEST_TOKEN`` fresh each start, and browsers cannot set custom
     WebSocket headers), so the same-origin browser is authenticated by
-    **Origin + CSRF token + session cookie** — the controls ``/ws/control``
-    already trusts — while keyed callers keep working unchanged.
+    **Origin + signed-in session + CSRF token** — the controls ``/ws/control``
+    also requires — while keyed callers keep working unchanged.
 
     Acceptance rule (see
     ``notes/JUNIPER_CANOPY_TRAINING-CONTROL-AUTH_DESIGN_2026-06-30.md`` §8.2):
@@ -589,13 +630,14 @@ async def require_browser_control_auth(request: Request) -> None:
 
        - flag OFF -> preserve pre-fix behaviour: the key is still required (401);
        - the Origin must be allowlisted (403, fail-closed on missing);
+       - the session must be signed in (401; ``sign_in.py``);
        - the CSRF token must validate, unless CSRF is disabled (Origin-only,
          design OQ-6).
 
     ``/v1/*`` and every non-browser surface keep the middleware key gate.
 
     Raises:
-        HTTPException: 401 on a bad/required key; 403 on a bad Origin/CSRF.
+        HTTPException: 401 on a bad/required key or no sign-in; 403 on a bad Origin/CSRF.
     """
     auth = get_api_key_auth()
     key = request.headers.get("X-API-Key")
@@ -622,7 +664,11 @@ async def require_browser_control_auth(request: Request) -> None:
     if not browser_origin_allowed(request):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Origin not allowed.")
 
-    # 3b. CSRF token — skipped only when CSRF is disabled (Origin-only, OQ-6).
+    # 3b. Signed-in session: a non-browser client can forge the Origin and fetch a CSRF token.
+    if not session_signed_in(request):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in at /login, or provide the X-API-Key header.")
+
+    # 3c. CSRF token — skipped only when CSRF is disabled (Origin-only, OQ-6).
     if _settings.csrf_enabled:
         from csrf import get_csrf_store
 
@@ -633,11 +679,11 @@ async def require_browser_control_auth(request: Request) -> None:
 
 # ── SEC-F22 / D2: startup loopback bind-guard ──────────────────────────────
 #
-# The canopy browser training-control gate (Origin + CSRF) is bypassable by any
-# in-network NON-browser client (audit HO-6): its Origin check is a spoofable
-# string compare and its CSRF token is anonymously mintable, so the *only*
-# effective control is the loopback bind -- an in-network foothold cannot reach
-# a 127.0.0.0/8 port. Today that loopback bind is an implicit default
+# With no API key configured, canopy's control surface is open to anyone who can
+# reach the port; with one, a browser signs in with the key (``sign_in.py``) over
+# plain HTTP unless a proxy adds TLS. Either way the loopback bind is the
+# perimeter -- an in-network foothold cannot reach a 127.0.0.0/8 port. That
+# loopback bind is an implicit default
 # (``server.host`` / the compose publish), not an enforced invariant: flipping
 # ``BIND_HOST=0.0.0.0`` silently turns SEC-F22 from same-host-only into
 # in-network- (or internet-) reachable. This guard converts the design's
@@ -724,16 +770,16 @@ def enforce_loopback_bind_guard(
                 if is_set
             )
             logger.warning(
-                "canopy bound to non-loopback host %r permitted by %s -- the operator attests the control-surface perimeter (a loopback-only host publish and/or a fronting authenticating proxy). This is an operator attestation, NOT a verification: the browser-control gate (Origin+CSRF) is bypassable by any in-network non-browser client, so the attested perimeter MUST actually be in place (SEC-F22/D2).",
+                "canopy bound to non-loopback host %r permitted by %s -- the operator attests the control-surface perimeter (a loopback-only host publish and/or a fronting authenticating proxy). This is an operator attestation, NOT a verification: without an API key the control surface is open to anyone who can reach the port, and with one the dashboard sign-in sends the key unencrypted unless a proxy adds TLS, so the attested perimeter MUST actually be in place (SEC-F22/D2).",
                 host,
                 permitting,
             )
         return
     message = (
         f"REFUSING TO START: canopy is configured to bind a non-loopback interface (server.host={host!r}) with neither "
-        "bind-posture attestation set. The browser training-control surface (/api/train/*, /ws/control) is bypassable "
-        "from any in-network foothold (SEC-F22): its Origin check is spoofable and its CSRF token is anonymously "
-        "mintable, so the loopback boundary is the only effective control. Bind a loopback host "
+        "bind-posture attestation set. Without an API key the control surface (the dashboard, /api/train/*, /ws/control) "
+        "is open to anyone who can reach the port (SEC-F22), and with one the dashboard sign-in sends the key "
+        "unencrypted unless a proxy adds TLS. Bind a loopback host "
         "(127.0.0.1 / ::1 / localhost), OR set JUNIPER_CANOPY_LOOPBACK_PUBLISH_ATTESTED=true (the service is reachable "
         "only via a loopback-only host publish -- the containerized default) OR JUNIPER_CANOPY_AUTH_PROXY_ATTESTED=true "
         "(a fronting authenticating proxy terminates access -- Phase 4). See juniper-ml "

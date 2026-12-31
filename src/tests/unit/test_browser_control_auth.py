@@ -49,6 +49,23 @@ def _settings_in_use():
     return get_settings()
 
 
+def _sign_in(client, monkeypatch) -> str:
+    """Turn auth on and sign the browser in through the real ``/login``."""
+    key = _enable_api_key_auth(monkeypatch)
+    client.cookies.clear()
+    resp = client.post("/login", data={"api_key": key}, follow_redirects=False)
+    assert resp.status_code == 303, resp.text
+    return key
+
+
+@pytest.fixture(autouse=True)
+def _signed_out(client):
+    """The module-scoped client keeps its cookies; start and leave each test without them."""
+    client.cookies.clear()
+    yield
+    client.cookies.clear()
+
+
 def _mint_csrf(client, origin: str = _ALLOWED_ORIGIN) -> str:
     """Mint a real CSRF token via ``/api/csrf`` (same-origin so hardening passes)."""
     resp = client.get("/api/csrf", headers={"Origin": origin})
@@ -126,7 +143,7 @@ class TestKeyExemptTierMiddleware:
 
 @pytest.mark.unit
 class TestRequireBrowserControlAuthMatrix:
-    """§8.2: the key-OR-(Origin+CSRF) acceptance rule, via the real dependency.
+    """§8.2: the key-OR-(Origin+session+CSRF) acceptance rule, via the real dependency.
 
     Drives ``GET /api/train/status`` on the real app (a read-only route carrying
     the dependency) so the middleware tier-split AND the dependency both run.
@@ -149,7 +166,7 @@ class TestRequireBrowserControlAuthMatrix:
         assert resp.json()["detail"] == "Invalid API key."
 
     def test_no_key_origin_allowed_csrf_valid_passes(self, client, monkeypatch):
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         token = _mint_csrf(client)
         resp = client.get(self._ROUTE, headers={"Origin": _ALLOWED_ORIGIN, "X-CSRF-Token": token})
         assert resp.status_code == 200
@@ -164,28 +181,36 @@ class TestRequireBrowserControlAuthMatrix:
         assert resp.json()["detail"] == "Origin not allowed."
 
     def test_no_key_origin_disallowed_rejected_403(self, client, monkeypatch):
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         token = _mint_csrf(client)
         resp = client.get(self._ROUTE, headers={"Origin": _DISALLOWED_ORIGIN, "X-CSRF-Token": token})
         assert resp.status_code == 403
         assert resp.json()["detail"] == "Origin not allowed."
 
     def test_no_key_origin_allowed_csrf_missing_rejected_403(self, client, monkeypatch):
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         resp = client.get(self._ROUTE, headers={"Origin": _ALLOWED_ORIGIN})
         assert resp.status_code == 403
         assert resp.json()["detail"] == "Invalid or missing CSRF token."
 
     def test_no_key_origin_allowed_csrf_invalid_rejected_403(self, client, monkeypatch):
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         resp = client.get(self._ROUTE, headers={"Origin": _ALLOWED_ORIGIN, "X-CSRF-Token": "bogus-token"})
         assert resp.status_code == 403
         assert resp.json()["detail"] == "Invalid or missing CSRF token."
 
+    def test_no_key_not_signed_in_rejected_401(self, client, monkeypatch):
+        # Origin and CSRF token as a non-browser client can present them, without a sign-in.
+        from csrf import get_csrf_store
+
+        _enable_api_key_auth(monkeypatch)
+        resp = client.get(self._ROUTE, headers={"Origin": _ALLOWED_ORIGIN, "X-CSRF-Token": get_csrf_store().mint()})
+        assert resp.status_code == 401
+
     def test_flag_off_preserves_key_requirement_401(self, client, monkeypatch):
         # browser_control_auth_enabled=False: a keyless browser request is
         # rejected 401 even with a valid Origin + CSRF (pre-fix behaviour).
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         token = _mint_csrf(client)
         monkeypatch.setattr(_settings_in_use(), "browser_control_auth_enabled", False)
         resp = client.get(self._ROUTE, headers={"Origin": _ALLOWED_ORIGIN, "X-CSRF-Token": token})
@@ -194,7 +219,7 @@ class TestRequireBrowserControlAuthMatrix:
 
     def test_csrf_disabled_origin_only_passes(self, client, monkeypatch):
         # csrf_enabled=False -> Origin-only browser auth (design OQ-6).
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         monkeypatch.setattr(_settings_in_use(), "csrf_enabled", False)
         resp = client.get(self._ROUTE, headers={"Origin": _ALLOWED_ORIGIN})
         assert resp.status_code == 200
@@ -211,7 +236,7 @@ class TestApiCsrfOriginHardening:
         assert len(resp.json()["csrf_token"]) > 20
 
     def test_same_origin_mint_allowed(self, client, monkeypatch):
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         resp = client.get("/api/csrf", headers={"Origin": _ALLOWED_ORIGIN})
         assert resp.status_code == 200
         assert len(resp.json()["csrf_token"]) > 20
@@ -229,10 +254,15 @@ class TestApiCsrfOriginHardening:
         # a token, else window.__canopy_csrf never populates and the browser
         # control surface 403s. Regression guard for the shipped-then-fixed
         # /api/csrf same-origin bootstrap defect (browser sends no Origin on GET).
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         resp = client.get("/api/csrf")
         assert resp.status_code == 200
         assert len(resp.json()["csrf_token"]) > 20
+
+    def test_not_signed_in_mint_rejected_401(self, client, monkeypatch):
+        _enable_api_key_auth(monkeypatch)
+        assert client.get("/api/csrf").status_code == 401
+        assert client.get("/api/csrf", headers={"Origin": _ALLOWED_ORIGIN}).status_code == 401
 
     def test_keyed_caller_bypasses_origin(self, client, monkeypatch):
         # A valid key mints even off-origin (keyed callers are trusted).
@@ -248,7 +278,7 @@ class TestWsControlBrowserAuthRelaxation:
     Origin + CSRF first-frame once the key gate is relaxed; keyed still works."""
 
     def test_keyless_allowed_origin_valid_csrf_accepted(self, client, monkeypatch):
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         token = _mint_csrf(client)
         with client.websocket_connect("/ws/control", headers={"origin": _ALLOWED_ORIGIN}, _skip_csrf=True) as ws:
             ws.send_json({"type": "auth", "csrf_token": token})
@@ -259,7 +289,7 @@ class TestWsControlBrowserAuthRelaxation:
     def test_keyless_disallowed_origin_closed_4003(self, client, monkeypatch):
         from starlette.websockets import WebSocketDisconnect
 
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         with pytest.raises(WebSocketDisconnect) as exc:
             with client.websocket_connect("/ws/control", headers={"origin": _DISALLOWED_ORIGIN}, _skip_csrf=True):
                 pass
@@ -268,7 +298,7 @@ class TestWsControlBrowserAuthRelaxation:
     def test_keyless_bad_csrf_first_frame_closed_1008(self, client, monkeypatch):
         from starlette.websockets import WebSocketDisconnect
 
-        _enable_api_key_auth(monkeypatch)
+        _sign_in(client, monkeypatch)
         with pytest.raises(WebSocketDisconnect) as exc:
             with client.websocket_connect("/ws/control", headers={"origin": _ALLOWED_ORIGIN}, _skip_csrf=True) as ws:
                 ws.send_json({"type": "auth", "csrf_token": "not-a-valid-token"})
@@ -278,7 +308,7 @@ class TestWsControlBrowserAuthRelaxation:
         assert exc.value.code == 1008
 
     def test_valid_key_still_accepted(self, client, monkeypatch):
-        key = _enable_api_key_auth(monkeypatch)
+        key = _sign_in(client, monkeypatch)
         token = _mint_csrf(client)
         with client.websocket_connect("/ws/control", headers={"origin": _ALLOWED_ORIGIN, "X-API-Key": key}, _skip_csrf=True) as ws:
             ws.send_json({"type": "auth", "csrf_token": token})

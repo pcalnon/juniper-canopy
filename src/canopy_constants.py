@@ -723,15 +723,22 @@ class SecurityConstants:
     # Paths that skip the API-key gate but REMAIN rate-limited — distinct from
     # the fully-exempt sets above, which short-circuit before BOTH the key gate
     # and the limiter. This is the same-origin browser control surface:
-    # ``/api/csrf`` must be anonymously mintable so the browser can fetch a
-    # token, and ``/api/train/*`` is authenticated by the per-route
-    # ``require_browser_control_auth`` dependency (Origin + CSRF) instead of the
-    # X-API-Key the browser cannot hold. ``/v1/*`` and every other route stay
+    # ``/api/csrf`` checks the signed-in session in its own handler, ``/login`` is
+    # where a browser gets one, and ``/api/train/*`` is authenticated by the per-route
+    # ``require_browser_control_auth`` dependency (Origin + session + CSRF) instead of
+    # the X-API-Key the browser cannot hold. ``/v1/*`` and every other route stay
     # key-gated (C5). The ``/api/train/`` prefix carries a trailing slash so it
     # matches only the training-control routes, never a future ``/api/train…``
     # sibling. See JUNIPER_CANOPY_TRAINING-CONTROL-AUTH_DESIGN_2026-06-30.md §8.1.
     KEY_EXEMPT_PATH_PREFIXES: Final[tuple[str, ...]] = ("/api/train/",)
-    KEY_EXEMPT_PATHS: Final[frozenset[str]] = frozenset({"/api/csrf"})
+    KEY_EXEMPT_PATHS: Final[frozenset[str]] = frozenset({"/api/csrf", "/login"})
+
+    # ── Dashboard sign-in (SEC-F38) ──
+    # The Dash app acts with the server's key, so with a key configured everything under
+    # DASHBOARD_PATH needs a signed-in session (or the key). It stays in
+    # EXEMPT_PATH_PREFIXES, which now only spares its polling the rate limiter.
+    DASHBOARD_PATH: Final[str] = "/dashboard"
+    SIGN_IN_PATH: Final[str] = "/login"
 
     # ── Default Content-Security-Policy ──
     # - Dash requires 'unsafe-inline' for styles and scripts.
