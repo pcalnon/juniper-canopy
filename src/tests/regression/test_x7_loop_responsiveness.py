@@ -188,7 +188,7 @@ async def _measure(app, driver_route: str, stub: _SlowBackend, drivers: int) -> 
     the call is released before this returns, so no worker thread outlives the measurement.
     """
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://x7.test") as client:
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         driver_tasks = [asyncio.create_task(client.get(driver_route)) for _ in range(drivers)]
         prober = asyncio.create_task(_probe_while_held(client, stub))
         try:

@@ -13,8 +13,10 @@ from unittest.mock import MagicMock, patch
 import plotly.graph_objects as go
 import pytest
 from dash import html
+from flask import Flask
 
 from frontend.components.dataset_plotter import DatasetPlotter
+from settings import get_settings
 
 
 class _StubApp:
@@ -106,6 +108,14 @@ class TestPopulateDatasetSelectorCallback:
             options, value = callbacks["populate_dataset_selector"](1)
         assert value == "xor"
         assert options[0]["value"] == "xor"
+
+    def test_self_call_target_ignores_the_request_host(self, callbacks):
+        """The self-call carries the server's key, so the caller must not choose where it goes."""
+        resp = MagicMock(ok=True)
+        resp.json.return_value = {"generators": []}
+        with Flask(__name__).test_request_context(base_url="http://other.example:9999/"), patch("requests.get", return_value=resp) as get:
+            callbacks["populate_dataset_selector"](1)
+        assert get.call_args.args[0] == f"http://127.0.0.1:{get_settings().server.port}/api/dataset/generators"
 
     def test_exception_falls_back_to_static_list(self, callbacks):
         with patch("requests.get", side_effect=RuntimeError("no server")):

@@ -420,6 +420,9 @@ export JUNIPER_CANOPY_SERVER__HOST="127.0.0.1"  # Loopback bind; safe default
 export JUNIPER_CANOPY_SERVER__PORT=8050         # Server port
 export JUNIPER_CANOPY_SERVER__DEBUG=false       # Debug mode
 
+# Domain names canopy is served under (JSON list). See "Host Check" below.
+export JUNIPER_CANOPY_ALLOWED_HOSTS='["canopy.example.com"]'
+
 # Startup bind guard (SEC-F22 / D2) — two independent perimeter attestations.
 # A non-loopback SERVER__HOST fail-closes unless at least one is true.
 # loopback_publish_attested: reachable only via a loopback-only host publish
@@ -450,6 +453,18 @@ export CASCOR_DATA_DIR="./data"
 export CASCOR_LOGS_DIR="./logs"
 export CASCOR_REPORTS_DIR="./reports"
 ```
+
+### Host Check
+
+Canopy answers `400` to a request whose `Host` header is a domain name it is not served under, over HTTP and
+WebSocket. This keeps another site from reaching a loopback canopy by pointing its own domain at `127.0.0.1`.
+These hosts are accepted:
+
+- an IP address, and any name without a dot (`localhost`, `juniper-canopy`);
+- the host of each `JUNIPER_CANOPY_WEBSOCKET__ALLOWED_ORIGINS` entry;
+- each name in `JUNIPER_CANOPY_ALLOWED_HOSTS`.
+
+Behind an ingress or a reverse proxy that keeps the public name in `Host`, list that name in one of the two.
 
 ### Startup Bind Guard
 
