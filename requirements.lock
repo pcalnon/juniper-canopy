@@ -144,6 +144,8 @@ pyyaml==6.0.5
     # via
     #   juniper-canopy (pyproject.toml)
     #   uvicorn
+redis==8.2.1
+    # via juniper-canopy (pyproject.toml)
 requests==2.34.2
     # via
     #   juniper-canopy (pyproject.toml)

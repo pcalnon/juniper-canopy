@@ -401,7 +401,7 @@ deployment.
 
 | Document | Purpose | Status |
 |----------|---------|--------|
-| [REDIS_INTEGRATION_REFERENCE.md](redis/REDIS_INTEGRATION_REFERENCE.md) | Redis cache integration | Shipped — read-only **Redis** tab backed by `GET /api/v1/redis/status` and `GET /api/v1/redis/metrics` |
+| [REDIS_INTEGRATION_REFERENCE.md](redis/REDIS_INTEGRATION_REFERENCE.md) | Redis connection: variables, statuses, API | Shipped — read-only **Redis** tab backed by `GET /api/v1/redis/status` and `GET /api/v1/redis/metrics` |
 | [CASSANDRA_INTEGRATION_REFERENCE.md](cassandra/CASSANDRA_INTEGRATION_REFERENCE.md) | Cassandra persistence integration | Shipped — read-only **Cassandra** tab backed by `GET /api/v1/cassandra/status` and `GET /api/v1/cassandra/metrics` |
 | [KUBERNETES_DEPLOYMENT_PLAN.md](deployment/KUBERNETES_DEPLOYMENT_PLAN.md) | Kubernetes deployment architecture | Planning |
 

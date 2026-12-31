@@ -67,7 +67,7 @@ juniper_canopy/
 │   ├── demo/                     # Demo mode behavior & usage
 │   ├── deployment/               # Kubernetes deployment plan
 │   ├── history/                  # Archived/superseded documentation
-│   ├── redis/                    # Redis/cache integration docs
+│   ├── redis/                    # Redis integration docs
 │   ├── testing/                  # Testing guides and advanced scenarios
 │   └── *.md                      # Quick start, environment setup, reference, etc.
 ├── images/                       # Generated images/screenshots
@@ -98,7 +98,7 @@ juniper_canopy/
 │   │   ├── cascor_service_adapter.py # juniper-cascor-client wrapper
 │   │   ├── circuit_breaker.py    # Fault tolerance
 │   │   ├── cassandra_client.py   # Optional Cassandra integration
-│   │   ├── redis_client.py       # Optional Redis caching
+│   │   ├── redis_client.py       # Optional Redis connection (health and statistics)
 │   │   ├── data_adapter.py       # Data normalization
 │   │   ├── training_monitor.py   # Metrics collection (TrainingState)
 │   │   ├── training_state_machine.py # FSM for training control
@@ -237,7 +237,7 @@ juniper_canopy/
    - Sentry integration, Prometheus metrics, request ID middleware
 
 10. **Infrastructure Clients** (`src/backend/redis_client.py`, `src/backend/cassandra_client.py`)
-    - Optional Redis caching (soft-fail if not installed)
+    - Optional Redis server: health and statistics for the Redis tab. Reads `REDIS_URL`, `REDIS_PASSWORD_FILE` and `REDIS_CA_FILE` (`docs/redis/REDIS_INTEGRATION_REFERENCE.md`)
     - Optional Cassandra time-series storage (soft-fail if not installed)
     - Status endpoints for monitoring
 
@@ -934,7 +934,7 @@ The test suite auto-skips certain tests unless you opt in via environment variab
 | `RUN_DISPLAY_TESTS`        | Enable tests marked `requires_display` in headless environments | unset   |
 | `ENABLE_SLOW_TESTS`        | Run tests marked `slow`                                         | unset   |
 | `CASSANDRA_INTEGRATION_TEST` | Enable Cassandra integration tests                            | unset   |
-| `REDIS_INTEGRATION_TEST`  | Enable Redis integration tests                                  | unset   |
+| `REDIS_INTEGRATION_TEST`  | Enable Redis integration tests (`util/redis_integration_test.bash` sets it and starts the servers) | unset   |
 | `JUNIPER_DATA_E2E_TEST`   | Enable JuniperData end-to-end tests                             | unset   |
 
 > **Note:** `conftest.py` **forces** `JUNIPER_CANOPY_DEMO_MODE=1` for the test process by default so tests do **not** require a real backend unless you explicitly enable it via `CASCOR_BACKEND_AVAILABLE=1`.

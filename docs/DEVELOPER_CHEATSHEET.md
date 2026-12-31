@@ -377,12 +377,12 @@ Coverage includes:
 
 ---
 
-## Integration Setup (Planned -- NOT YET IMPLEMENTED)
+## Integration Setup
 
-| Integration   | Purpose                                | Config Status                  | Component Stub                               |
+| Integration   | Purpose                                | Configuration                  | Component                                    |
 |---------------|----------------------------------------|--------------------------------|----------------------------------------------|
-| **Cassandra** | Time-series metrics storage            | Not in `app_config.yaml`       | `src/frontend/components/cassandra_panel.py` |
-| **Redis**     | Metrics caching, session mgmt, pub/sub | In `app_config.yaml` (pending) | `src/frontend/components/redis_panel.py`     |
+| **Cassandra** | Time-series metrics storage (planned)  | Not in `app_config.yaml`       | `src/frontend/components/cassandra_panel.py` |
+| **Redis**     | Server health in the Redis tab         | `REDIS_URL`                    | `src/frontend/components/redis_panel.py`     |
 
 > See: [Cassandra Reference](cassandra/CASSANDRA_INTEGRATION_REFERENCE.md) | [Redis Reference](redis/REDIS_INTEGRATION_REFERENCE.md)
 
