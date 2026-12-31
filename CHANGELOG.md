@@ -25,6 +25,7 @@ Step 1 of juniper-ml's `notes/JUNIPER_2026-12-31_JUNIPER-CANOPY_REDIS-CONNECTION
 
 ### Fixed
 
+- **The wheel and the sdist carry the dashboard's CSS and JavaScript** (`frontend/assets`). No earlier release did, so a dashboard installed with pip had no dark mode or button styles, no live WebSocket updates, no context menus or walkthrough, and did not return to `/login` when a session ended. The container image copies `src/` and always had them. `util/wheel_import_smoke.py`, which the publish workflow runs on the built wheel, now fails when one is missing.
 - **`rediss://` connects over TLS.** The scheme and the user name were dropped, so canopy spoke plain text to a server configured for TLS.
 - The keyspace tile reads `--`, not "0 keys", while the server is down.
 - `docs/redis/REDIS_INTEGRATION_QUICK_START.md`, `docs/redis/REDIS_INTEGRATION_MANUAL.md` and `docs/redis/REDIS_INTEGRATION_REFERENCE.md` describe the client that exists. They described a cache manager and `CASCOR_CACHE_*` variables that were never built.

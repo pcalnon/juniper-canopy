@@ -357,6 +357,11 @@ py-modules = [
 "" = "src"
 juniper_canopy = "juniper_canopy"
 
+# ``packages.find`` takes Python files only. Without this the dashboard's CSS and JavaScript
+# reach neither the wheel nor the sdist, as in every release through 0.13.0.
+[tool.setuptools.package-data]
+frontend = ["assets/*"]
+
 # ==========================================
 # Black Configuration
 # ==========================================
