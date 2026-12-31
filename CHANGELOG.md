@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-31
+
 Steps 1 and 3 of juniper-ml's `notes/JUNIPER_2026-12-31_JUNIPER-CANOPY_REDIS-CONNECTION-DESIGN.md`: canopy can reach a Redis server that wants TLS and a password, the **Redis** tab tells the truth about it, and dashboard sign-ins and CSRF tokens are kept there.
 
 ### Added
