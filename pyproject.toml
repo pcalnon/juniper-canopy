@@ -346,6 +346,7 @@ py-modules = [
     "secrets_util",
     "security",
     "settings",
+    "sign_in",
     "validation_gate",
     "ws_security",
 ]

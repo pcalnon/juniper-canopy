@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **BREAKING with an API key configured: the dashboard asks for a sign-in** (security audit findings SEC-F38 and SEC-F22). `/dashboard/` sends a browser to the new `/login`, which takes the API key and sets a session cookie. Until now the dashboard, whose callbacks act with the server's key, answered anyone who could reach the port. Without a session or an `X-API-Key` header:
+  - everything under `/dashboard/`, and `/api/csrf`, answers `401`;
+  - `/api/train/*` answers `401` to an allowed `Origin` with a CSRF token, which used to be enough;
+  - `/ws/training`, `/ws/control` and `/ws` close with `4001`.
+  - A session ends when canopy restarts, or after `JUNIPER_CANOPY_CSRF_TOKEN_TTL_SECONDS` with no open dashboard. With no key configured nothing changes, and callers that send the key are unaffected.
 - **The dataset selector's request to canopy's own API always goes to `127.0.0.1`** (security audit finding SEC-F37). It took its address from the incoming request's `Host` header, and it carries the server's API key.
 - **Canopy answers `400` to a `Host` that is a domain name it is not served under**, over HTTP and WebSocket. IP addresses, names without a dot (`localhost`, a compose service name) and the hosts of `JUNIPER_CANOPY_WEBSOCKET__ALLOWED_ORIGINS` are accepted. **A canopy behind an ingress or a reverse proxy that forwards its public name must list that name in the new `JUNIPER_CANOPY_ALLOWED_HOSTS`** (a JSON list), unless the origin list already has it.
 - **`GET /v1/health/ready` no longer returns a dependency's URL or an exception's text** (security audit finding SEC-F35). The route answers without authentication. Each dependency's `message` is now `reachable` or `probe failed; see the service log`, and a failed probe logs the name, the URL and the failure at WARNING. Each dependency's name, `status` and `latency_ms`, the overall status and the status codes are unchanged.

@@ -87,6 +87,7 @@ MODULES: tuple[str, ...] = (
     "provenance",
     "secrets_util",
     "security",
+    "sign_in",
     "validation_gate",
     "ws_security",
 )

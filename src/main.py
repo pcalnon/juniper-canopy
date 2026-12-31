@@ -611,7 +611,7 @@ if settings.cors_origins:
 
 # Security headers (outermost — runs on every response)
 from middleware import CallerBudgetMiddleware, HostCheckMiddleware, RequestBodyLimitMiddleware, SecurityHeadersMiddleware, SecurityMiddleware
-from security import browser_origin_allowed, get_rate_limiter, require_browser_control_auth
+from security import browser_origin_allowed, get_rate_limiter, require_browser_control_auth, session_signed_in
 
 app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
@@ -717,6 +717,10 @@ status_cache: Optional[StatusCache] = None
 # Initialize Dash dashboard (standalone with its own Flask server)
 dashboard_manager = DashboardManager({})
 
+from sign_in import router as sign_in_router
+
+app.include_router(sign_in_router)
+
 # Mount Dash's Flask server to FastAPI using WSGIMiddleware
 # This allows ASGI FastAPI to serve WSGI Dash application
 app.mount("/dashboard", WSGIMiddleware(dashboard_manager.app.server))
@@ -767,9 +771,9 @@ async def api_csrf_token(request: Request):
     sent as the first frame after /ws/control connection is accepted.
 
     PR-1 hardening (§6): the route is key-exempt (``KEY_EXEMPT_PATHS``) so the
-    same-origin browser can fetch a token. Minting is refused only for an
-    explicit **disallowed** ``Origin`` (a cross-origin page) when auth is enabled;
-    a *missing* Origin is the normal same-origin GET — browsers omit the Origin
+    same-origin browser can fetch a token. With auth enabled a keyless caller needs
+    a signed-in session, and an explicit **disallowed** ``Origin`` (a cross-origin
+    page) is refused; a *missing* Origin is the normal same-origin GET — browsers omit the Origin
     header on same-origin GETs (they send ``sec-fetch-site: same-origin`` instead)
     — and is allowed, as are keyed callers. In open/dev mode (no key configured)
     it stays anonymously mintable. This blocks an off-origin browser token oracle
@@ -788,6 +792,8 @@ async def api_csrf_token(request: Request):
     _origin = request.headers.get("origin")
     if api_key_auth.enabled and not _keyed and _origin is not None and not browser_origin_allowed(request):
         raise HTTPException(status_code=403, detail="Origin not allowed.")
+    if api_key_auth.enabled and not _keyed and not session_signed_in(request):
+        raise HTTPException(status_code=401, detail="Sign in at /login, or provide the X-API-Key header.")
 
     if not settings.csrf_enabled:
         return {"csrf_token": "", "enabled": False}  # nosec B105 — empty token when CSRF disabled
@@ -803,18 +809,18 @@ async def _authenticate_websocket(websocket: WebSocket, allow_browser_auth: bool
     authentication must be performed explicitly at connection accept.
 
     PR-1 (Start-Training 401 fix): when ``allow_browser_auth`` is True, an
-    *absent* key is accepted so the downstream Origin gate (and, on
-    ``/ws/control``, the CSRF first-frame) becomes the real authn for the
-    same-origin browser, which cannot hold the server key. A *present* key is
-    still validated, so keyed callers — and a bad key — are unaffected (no
-    regression). When ``allow_browser_auth`` is False the legacy behaviour
+    *absent* key is accepted from a signed-in session, since a browser cannot hold
+    the server key, or when ``ws_auth_enabled`` makes the caller check a bearer
+    token next. The Origin gate (and, on ``/ws/control``, the CSRF
+    first-frame) follows. A *present* key is still validated, so keyed callers — and
+    a bad key — are unaffected (no regression). When ``allow_browser_auth`` is False the legacy behaviour
     holds: any keyless connection is closed 4001.
 
     Returns True if authenticated (or auth disabled), False otherwise.
     """
     if api_key_auth.enabled:
         key = websocket.headers.get("X-API-Key") or websocket.query_params.get("api_key")
-        if allow_browser_auth and key is None:
+        if allow_browser_auth and key is None and (session_signed_in(websocket) or settings.ws_auth_enabled):
             return True
         if not api_key_auth.validate(key):
             await websocket.close(code=4001, reason="Authentication required")
@@ -874,8 +880,8 @@ async def websocket_training_endpoint(websocket: WebSocket):
             console.log('Received:', data.type);
         };
     """
-    # PR-1 (C5): read-only metric stream — relax the key gate so the keyless
-    # same-origin browser is admitted by the Origin gate below (no state to
+    # PR-1 (C5): read-only metric stream — a signed-in browser needs no key and
+    # is then admitted by the Origin gate below (no state to
     # forge, no CSRF frame). A present key is still validated.
     if not await _authenticate_websocket(websocket, allow_browser_auth=True):
         return
@@ -1011,8 +1017,8 @@ async def websocket_control_endpoint(websocket: WebSocket):
     3. Per-IP connection cap (M-SEC-04)
     4. CSRF first-frame auth (M-SEC-02) — 5s timeout → close 1008
     """
-    # PR-1: relax the key gate for the same-origin browser — a keyless
-    # connection defers to the Origin + CSRF first-frame gates below; a
+    # PR-1: relax the key gate for the same-origin browser — a keyless connection
+    # from a signed-in session defers to the Origin + CSRF first-frame gates below; a
     # present key is still validated (keyed callers unaffected).
     if not await _authenticate_websocket(websocket, allow_browser_auth=True):
         return
@@ -3786,8 +3792,8 @@ async def ws_endpoint(websocket: WebSocket):
 
     Handles both text and non-text frames gracefully.
     """
-    # PR-1 (C5): read-only compat stream — relax the key gate so the keyless
-    # same-origin browser is admitted by the Origin gate below (no state to
+    # PR-1 (C5): read-only compat stream — a signed-in browser needs no key and
+    # is then admitted by the Origin gate below (no state to
     # forge, no CSRF frame). A present key is still validated.
     if not await _authenticate_websocket(websocket, allow_browser_auth=True):
         return
