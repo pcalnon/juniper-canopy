@@ -121,7 +121,7 @@ def _create_demo_backend() -> BackendProtocol:
     except ModuleNotFoundError as exc:
         if exc.name != "torch":
             raise
-        raise RuntimeError("Demo mode needs PyTorch, which a plain install does not include. Run: pip install 'juniper-canopy[demo]'. For service mode, set JUNIPER_CANOPY_CASCOR_SERVICE_URL to a running juniper-cascor.") from exc
+        raise RuntimeError("Demo mode needs PyTorch, which a plain install does not include. Run: pip install 'juniper-canopy[demo]'. For service mode, configure the URL of a juniper-cascor that is running (README, Configuration).") from exc
     return DemoBackend(get_demo_mode(update_interval=1.0))
 
 
