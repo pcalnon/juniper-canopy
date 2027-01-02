@@ -125,8 +125,8 @@ class TestTheWheelListsWhatShippedCodeImports:
         assert set(_py_modules()) - BARE_SMOKE_EXCLUSIONS <= top_level
         assert "demo_mode" in _py_modules()
         assert "demo_mode" not in smoke.MODULES
-        # The cascor client is an extra. Importing the service backend here fails a correct bare wheel.
-        assert "backend.service_backend" not in smoke.MODULES
+        # Service mode is what a bare install runs, so the cascor client it imports is a required dependency.
+        assert "backend.service_backend" in smoke.MODULES
 
     def test_package_dir_points_py_modules_at_src(self):
         # py-modules with no package-dir builds a wheel that contains none of them, and the

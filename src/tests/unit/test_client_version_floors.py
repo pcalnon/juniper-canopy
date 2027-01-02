@@ -50,16 +50,14 @@ from packaging.utils import canonicalize_name
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 
-# Clients canopy constructs unconditionally on the runtime hot path. They live
-# in pyproject's optional-dependencies, but are de-facto required: the demo data
+# Clients canopy constructs unconditionally on the runtime hot path: the demo data
 # path (``src/demo_mode.py``) and the cascor service adapter
 # (``src/backend/cascor_service_adapter.py``) import and instantiate them. The
 # sanity test asserts pyproject declares floors for both; their installed-floor
 # compliance is covered by the generic parametrized test below, which skips a
-# client that is absent. Absence is a legitimate minimal-install state: canopy
-# lazy-imports the clients (they live in optional extras) and CI installs
-# neither (mocks + ``pip install -e .`` base) — so the guard must not fail on
-# absence, only on installed-but-stale.
+# client that is absent. Absence is a legitimate state: canopy lazy-imports the
+# clients, juniper-data-client is an optional extra, and ``conf/requirements_ci.txt``
+# ships neither — so the guard must not fail on absence, only on installed-but-stale.
 RUNTIME_CRITICAL_CLIENTS = ("juniper-data-client", "juniper-cascor-client")
 
 

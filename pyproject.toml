@@ -158,6 +158,38 @@ dependencies = [
     # juniper-cascor-client too, but pinned explicitly here so the
     # dependency edge is visible to anyone reading canopy's pyproject.
     "juniper-cascor-protocol>=0.1.0,<0.3.0",
+    # Required since 2027-01-02: service mode, which a plain ``pip install juniper-canopy``
+    # is for, imports it at startup (``backend/cascor_service_adapter.py``). Every
+    # package it needs is already required here.
+    #
+    # Floor 0.7.0 (CL2, juniper-ml training-runtime defects plan §7/§13): the
+    # CascorServiceAdapter liveness seams consume the cascor-client CL1 surface
+    # shipped in 0.7.0 (cascor-client#92) — the stream classes' ``is_connected``
+    # / ``is_alive(window_sec)`` liveness properties and WS auto-pong — and the
+    # metrics relay retires its manual heartbeat-pong workaround because 0.7.0's
+    # ``CascorTrainingStream`` auto-pongs and never yields ``ping`` frames.
+    # ``FakeCascorTrainingStream`` gained matching liveness parity in 0.7.0.
+    # Earlier releases lack the surface, so the floor is the oldest version the
+    # adapter can run against. (Prior floor 0.6.0: FakeCascorClient ``_request``
+    # in-memory parity, cascor-client#91.)
+    #
+    # Floor 0.8.0 (2026-09-05, the X7 C8 fix): 0.8.0 narrows
+    # ``RETRY_ALLOWED_METHODS`` to ``["HEAD", "GET"]``, so a failed
+    # ``POST /v1/training/start`` is no longer retried into up to four training
+    # runs (cascor-client ``APD-CCLIENT-001``). Every earlier release -- 0.7.0
+    # included -- retries ``POST``/``PUT``/``PATCH``/``DELETE``, and canopy is
+    # the consumer that issues the training-start. The floor is what stops a
+    # resolver handing canopy a client that does that; the cap alone would not.
+    # 0.8.0 rather than 0.7.1 because it also adds ``backoff_factor`` as a
+    # public constructor parameter (``APD-CCLIENT-013``) -- additive public API
+    # is a feature, so MINOR. The ``<0.8.0`` cap this replaced was widened to
+    # ``<0.9.0`` first (canopy#584), because a cap excluding the artefact would
+    # have blocked the release outright; the floor could only follow, since a
+    # floor pinned at an unpublished version resolves nothing.
+    # Verified against the published wheel, not the checkout:
+    # ``pip install juniper-cascor-client==0.8.0`` then
+    # ``constants.RETRY_ALLOWED_METHODS`` -> ``['HEAD', 'GET']``.
+    "juniper-cascor-client>=0.8.0,<0.9.0",
     # 2026-05-10: promoted from the [observability] extra into required
     # deps. ``src/observability.py:152`` unconditionally imports
     # ``prometheus_client`` whenever ``CANOPY_METRICS_ENABLED=true``, and
@@ -234,36 +266,9 @@ juniper-data = [
     "juniper-data-client>=0.5.0,<0.7.0",
     "requests>=2.28.0",
 ]
-juniper-cascor = [
-    # Floor 0.7.0 (CL2, juniper-ml training-runtime defects plan §7/§13): the
-    # CascorServiceAdapter liveness seams consume the cascor-client CL1 surface
-    # shipped in 0.7.0 (cascor-client#92) — the stream classes' ``is_connected``
-    # / ``is_alive(window_sec)`` liveness properties and WS auto-pong — and the
-    # metrics relay retires its manual heartbeat-pong workaround because 0.7.0's
-    # ``CascorTrainingStream`` auto-pongs and never yields ``ping`` frames.
-    # ``FakeCascorTrainingStream`` gained matching liveness parity in 0.7.0.
-    # Earlier releases lack the surface, so the floor is the oldest version the
-    # adapter can run against. (Prior floor 0.6.0: FakeCascorClient ``_request``
-    # in-memory parity, cascor-client#91.)
-    #
-    # Floor 0.8.0 (2026-09-05, the X7 C8 fix): 0.8.0 narrows
-    # ``RETRY_ALLOWED_METHODS`` to ``["HEAD", "GET"]``, so a failed
-    # ``POST /v1/training/start`` is no longer retried into up to four training
-    # runs (cascor-client ``APD-CCLIENT-001``). Every earlier release -- 0.7.0
-    # included -- retries ``POST``/``PUT``/``PATCH``/``DELETE``, and canopy is
-    # the consumer that issues the training-start. The floor is what stops a
-    # resolver handing canopy a client that does that; the cap alone would not.
-    # 0.8.0 rather than 0.7.1 because it also adds ``backoff_factor`` as a
-    # public constructor parameter (``APD-CCLIENT-013``) -- additive public API
-    # is a feature, so MINOR. The ``<0.8.0`` cap this replaced was widened to
-    # ``<0.9.0`` first (canopy#584), because a cap excluding the artefact would
-    # have blocked the release outright; the floor could only follow, since a
-    # floor pinned at an unpublished version resolves nothing.
-    # Verified against the published wheel, not the checkout:
-    # ``pip install juniper-cascor-client==0.8.0`` then
-    # ``constants.RETRY_ALLOWED_METHODS`` -> ``['HEAD', 'GET']``.
-    "juniper-cascor-client>=0.8.0,<0.9.0",
-]
+# Kept as a name: juniper-ml's [servers] and the lockfile commands request it. What it held, juniper-cascor-client, is
+# a required dependency above.
+juniper-cascor = []
 observability = [
     # prometheus-client moved to [project] dependencies on 2026-05-10
     # (see comment near juniper-cascor-protocol). Kept here is sentry,
@@ -282,14 +287,10 @@ ui-test = [
     "playwright>=1.45",
 ]
 demo = [
-    # CFG-01 (v7 roadmap §13439): ``torch`` is imported unconditionally at
-    # module level by ``src/demo_mode.py:63`` and ``src/backend/demo_backend.py:45``.
-    # ``pip install juniper-canopy`` without this extra cannot import the
-    # demo modules. Kept out of ``[project] dependencies`` to avoid the
-    # ~2GB install footprint on production deployments that drive a remote
-    # cascor service via ``[juniper-cascor]`` and never load demo mode
-    # (matches the lazy-import convention in ``src/backend/data_adapter.py:363,406``
-    # whose existing comments call out the size cost explicitly).
+    # CFG-01 (v7 roadmap §13439): demo mode (``src/demo_mode.py``,
+    # ``src/backend/demo_backend.py``) imports ``torch``. Service mode does not, so it
+    # stays out of ``[project] dependencies`` to avoid the ~2GB install. Without it,
+    # ``backend.create_backend`` refuses demo mode with an error that names this extra.
     # The standalone demo runner ``util/juniper_canopy-demo.bash`` continues
     # to install torch via ``conf/requirements.txt`` + the PyTorch CPU index
     # URL for size-optimised bash-script installs; this extra is the

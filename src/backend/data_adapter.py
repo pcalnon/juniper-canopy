@@ -120,6 +120,11 @@ class NetworkTopology:
         }
 
 
+def _weights_to_numpy(weights: Any) -> np.ndarray:
+    """Convert a tensor or an array, without importing torch: service mode runs without it."""
+    return weights.cpu().detach().numpy() if hasattr(weights, "detach") else np.array(weights)
+
+
 class DataAdapter:
     """
     Adapter for converting CasCor backend data to frontend-compatible formats.
@@ -403,21 +408,19 @@ class DataAdapter:
         Returns:
             Dictionary containing comprehensive network statistics
         """
-        import torch  # noqa: F811 — lazy import to avoid ~2GB load at module level
-
         # Collect all weights into single array
         all_weights = []
 
         if input_weights is not None:
-            weights_np = input_weights.cpu().detach().numpy() if isinstance(input_weights, torch.Tensor) else np.array(input_weights)
+            weights_np = _weights_to_numpy(input_weights)
             all_weights.append(weights_np.flatten())
 
         if hidden_weights is not None:
-            weights_np = hidden_weights.cpu().detach().numpy() if isinstance(hidden_weights, torch.Tensor) else np.array(hidden_weights)
+            weights_np = _weights_to_numpy(hidden_weights)
             all_weights.append(weights_np.flatten())
 
         if output_weights is not None:
-            weights_np = output_weights.cpu().detach().numpy() if isinstance(output_weights, torch.Tensor) else np.array(output_weights)
+            weights_np = _weights_to_numpy(output_weights)
             all_weights.append(weights_np.flatten())
 
         # Combine all weights

@@ -21,7 +21,8 @@ against simulated data with no backend.
 ## Install
 
 ```bash
-pip install juniper-canopy
+pip install juniper-canopy             # service mode
+pip install 'juniper-canopy[demo]'     # adds PyTorch, which demo mode needs
 ```
 
 ## Run
