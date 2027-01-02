@@ -63,8 +63,6 @@ def create_backend(
     Returns:
         A BackendProtocol-conforming backend instance.
     """
-    from backend.demo_backend import DemoBackend
-    from demo_mode import get_demo_mode
     from settings import get_settings
 
     settings = get_settings()
@@ -82,7 +80,7 @@ def create_backend(
 
     if force_demo:
         logger.info("Demo mode explicitly enabled")
-        return DemoBackend(get_demo_mode(update_interval=1.0))
+        return _create_demo_backend()
 
     # Resolve service URL
     resolved_url = service_url or settings.cascor_service_url
@@ -112,6 +110,18 @@ def create_backend(
         return ServiceBackend(adapter)
 
     logger.info("No CasCor service URL configured — falling back to demo mode")
+    return _create_demo_backend()
+
+
+def _create_demo_backend() -> BackendProtocol:
+    """Return the demo backend. Only this path needs torch, which a plain install does not have (the ``demo`` extra)."""
+    try:
+        from backend.demo_backend import DemoBackend
+        from demo_mode import get_demo_mode
+    except ModuleNotFoundError as exc:
+        if exc.name != "torch":
+            raise
+        raise RuntimeError("Demo mode needs PyTorch, which a plain install does not include. Run: pip install 'juniper-canopy[demo]'. For service mode, configure the URL of a juniper-cascor that is running (README, Configuration).") from exc
     return DemoBackend(get_demo_mode(update_interval=1.0))
 
 

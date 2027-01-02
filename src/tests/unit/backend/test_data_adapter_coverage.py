@@ -15,6 +15,8 @@ Tests cover:
 - Edge cases
 """
 
+import sys
+
 import numpy as np
 import pytest  # noqa: F401 - needed for pytest fixtures
 import torch
@@ -388,6 +390,16 @@ class TestNetworkStatistics:
         assert stats["threshold_function"] == "sigmoid"
         assert stats["optimizer"] == "adam"
         assert "weight_statistics" in stats
+
+    def test_get_network_statistics_takes_arrays_without_torch(self, monkeypatch):
+        """Service mode calls this, and a plain install has no torch."""
+        from backend.data_adapter import DataAdapter
+
+        monkeypatch.setitem(sys.modules, "torch", None)
+        stats = DataAdapter().get_network_statistics(input_weights=np.array([[1.0, 2.0], [3.0, 4.0]]), output_weights=np.array([[6.0]]))
+
+        assert stats["weight_statistics"]["total_weights"] == 5
+        assert stats["weight_statistics"]["mean"] == pytest.approx(3.2)
 
     def test_get_network_statistics_with_hidden_units(self):
         """Test getting statistics with hidden units."""

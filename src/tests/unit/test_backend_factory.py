@@ -17,6 +17,7 @@ Unit tests for create_backend() factory — verify correct backend type for each
 Task 5.9 of the Microservices Architecture Development Roadmap.
 """
 
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -139,6 +140,27 @@ class TestFactoryFallback:
         """CASCOR_DEMO_MODE=false with no service URL → DemoBackend fallback."""
         backend = _create_backend_with_env(monkeypatch, {"CASCOR_DEMO_MODE": "false", "CASCOR_SERVICE_URL": None})
         assert backend.backend_type == "demo"
+
+
+class TestFactoryWithoutTorch:
+    """A plain ``pip install juniper-canopy`` has no torch: that is the ``demo`` extra."""
+
+    @pytest.fixture(autouse=True)
+    def _no_torch(self, monkeypatch):
+        # Unload the demo modules too: one already imported would hide that its import fails.
+        for name in ("backend.demo_backend", "demo_mode"):
+            monkeypatch.delitem(sys.modules, name, raising=False)
+        monkeypatch.setitem(sys.modules, "torch", None)
+
+    @pytest.mark.skipif(not _HAS_CASCOR_CLIENT, reason="juniper-cascor-client not installed")
+    def test_service_mode_needs_no_torch(self, monkeypatch):
+        backend = _create_backend_with_env(monkeypatch, {"CASCOR_DEMO_MODE": "0", "CASCOR_SERVICE_URL": "http://localhost:8200"})
+        assert backend.backend_type == "service"
+
+    @pytest.mark.parametrize("demo_mode", ["1", "0"], ids=["requested", "fallback"])
+    def test_demo_mode_names_the_extra_to_install(self, monkeypatch, demo_mode):
+        with pytest.raises(RuntimeError, match=r"juniper-canopy\[demo\]"):
+            _create_backend_with_env(monkeypatch, {"CASCOR_DEMO_MODE": demo_mode, "CASCOR_SERVICE_URL": None})
 
 
 class TestFactoryProtocolConformance:

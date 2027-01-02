@@ -56,15 +56,15 @@ from pathlib import Path
 
 # Every shipped package and top-level module that a BARE install can import.
 #
-# Deliberately excluded, and they must stay excluded: ``backend.service_backend`` needs
-# ``juniper_cascor_client`` (the ``juniper-cascor`` extra) and ``demo_mode`` needs
-# ``torch`` (the ``demo`` extra). A bare install is correctly without those, so importing
-# them here would fail for a reason that is not a packaging defect -- and a guard that
-# cries wolf is a guard someone deletes.
+# Deliberately excluded, and it must stay excluded: ``demo_mode`` needs ``torch`` (the
+# ``demo`` extra). A bare install is correctly without it, so importing it here would fail
+# for a reason that is not a packaging defect -- and a guard that cries wolf is a guard
+# someone deletes.
 MODULES: tuple[str, ...] = (
     # packages
     "juniper_canopy",
     "backend",
+    "backend.service_backend",
     "communication",
     "frontend",
     "logger",

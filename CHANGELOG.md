@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A plain `pip install juniper-canopy` starts in service mode.** Startup imported the demo code, and with it torch, whatever the mode, so canopy exited with `ModuleNotFoundError: No module named 'torch'`. Service mode also needs `juniper-cascor-client`, which only the `[juniper-cascor]` extra installed: it is now a required dependency, and the extra remains as an empty name. `GET /api/network/stats` no longer needs torch in service mode. `util/wheel_import_smoke.py` now imports the service backend.
+- **Demo mode without torch says what to install**: `pip install 'juniper-canopy[demo]'`. This includes the fallback to demo mode, so a plain install whose juniper-cascor does not answer at startup exits with that message.
+
 ## [0.14.0] - 2026-12-31
 
 Steps 1 and 3 of juniper-ml's `notes/JUNIPER_2026-12-31_JUNIPER-CANOPY_REDIS-CONNECTION-DESIGN.md`: canopy can reach a Redis server that wants TLS and a password, the **Redis** tab tells the truth about it, and dashboard sign-ins and CSRF tokens are kept there.

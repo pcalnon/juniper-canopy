@@ -34,7 +34,7 @@ dash==4.5.2
     #   dash-bootstrap-components
 dash-bootstrap-components==2.0.4
     # via juniper-canopy (pyproject.toml)
-fastapi==0.170.8
+fastapi==0.170.9
     # via
     #   juniper-canopy (pyproject.toml)
     #   juniper-service-core
@@ -130,7 +130,7 @@ pydantic==2.14.4
     #   pydantic-settings
 pydantic-core==2.50.5
     # via pydantic
-pydantic-settings==2.16.4
+pydantic-settings==2.17.0
     # via
     #   juniper-canopy (pyproject.toml)
     #   juniper-service-core
