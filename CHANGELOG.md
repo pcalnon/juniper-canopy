@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`scripts/juniper-canopy@.service`'s install steps create `snapshots/`.** A new clone has none, the unit's `ReadWritePaths` names it, and
+  systemd then fails the start with status 226/NAMESPACE. Found by starting the unit under systemd 259 in a container; with
+  the directory there it runs and logs to `/var/log/juniper/juniper-canopy.log`.
+- Both units' headers name the conda environment the units use, `JuniperCanopy1`.
+
 ## [0.14.0] - 2026-12-31
 
 Steps 1 and 3 of juniper-ml's `notes/JUNIPER_2026-12-31_JUNIPER-CANOPY_REDIS-CONNECTION-DESIGN.md`: canopy can reach a Redis server that wants TLS and a password, the **Redis** tab tells the truth about it, and dashboard sign-ins and CSRF tokens are kept there.
