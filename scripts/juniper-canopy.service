@@ -12,7 +12,7 @@
 #   journalctl --user -u juniper-canopy -f
 #
 # Prerequisites:
-#   - conda environment "JuniperCanopy" with all dependencies installed
+#   - conda environment "JuniperCanopy1" with all dependencies installed
 #   - .env file configured in the project root (or use .env.prod as template)
 #   - JuniperData service running at JUNIPER_CANOPY_JUNIPER_DATA_URL
 # =============================================================================
